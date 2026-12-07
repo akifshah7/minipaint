@@ -2,7 +2,7 @@
 
 Everything we plan to build, in the order we plan to build it. The reasons are in `DESIGN.md`.
 
-A box is ticked only when the feature is built and its tests pass. So far: stage 1; stage 2 apart from wheel and key events; from stage 4 the palette strip, the display of the two colours, the eyedropper and the toolbox; and from stage 7 resizing by the corner grip. Stage 3 is not started, so nothing can be undone yet.
+A box is ticked only when the feature is built and its tests pass. So far: stage 1; stage 2 apart from wheel and key events; from stage 4 the palette strip, the display of the two colours, the eyedropper, the line tool, the rectangle and ellipse tools, outline or filled, and the toolbox; and from stage 7 resizing by the corner grip. Stage 3 is not started, so nothing can be undone yet.
 
 Gaps that turned up while building are listed under "Found while building" near the end.
 
@@ -40,15 +40,19 @@ Built before the other tools so each of them is undoable from the start.
 
 ## Stage 4: Tools, toolbox and palette
 
-- [ ] Tool model: every tool is press / drag / release in canvas coordinates (the pencil and the eyedropper work this way, but share no common model yet)
+- [ ] Tool model: every tool is press / drag / release in canvas coordinates (all five tools so far work this way; the line, the rectangle and the ellipse share one model, the pencil and the eyedropper are still separate)
 - [ ] Brush in a few sizes
 - [ ] Eraser: paints the secondary colour
-- [ ] Line, with a preview while dragging
-- [ ] Rectangle, outline or filled
-- [ ] Ellipse, outline or filled
+- [x] Line, with a preview while dragging
+- [x] Rectangle, outline, with a preview while dragging
+- [x] Rectangle, filled, chosen with the style buttons that the toolbox shows for the rectangle and ellipse tools
+- [x] Ellipse, outline, with a preview while dragging
+- [x] Ellipse, filled, chosen with the same style buttons
+- [ ] Abandoning a line, rectangle or ellipse mid-drag, so that nothing is drawn (how is not decided yet)
+- [ ] Shift while dragging holds a line to level, upright or 45°, and a rectangle or ellipse to a square or circle (needs key events)
 - [ ] Flood fill, comparing all four channels
 - [x] Eyedropper: picks up colour and alpha, into primary or secondary by mouse button
-- [x] Icon-only toolbox, with the current tool marked (pencil and eyedropper so far; each new tool adds its button)
+- [x] Icon-only toolbox, with the current tool marked (pencil, eyedropper, line, rectangle and ellipse so far; each new tool adds its button, and the rectangle and the ellipse have two style buttons below them)
 - [x] Fixed palette strip, including a transparent swatch
 - [x] Display of the current primary and secondary colours
 - [ ] Keyboard shortcuts for the tools
@@ -119,6 +123,9 @@ Gaps in what is built so far. Each is closed by the unticked item named with it.
 - **No edge grips.** The canvas can only be resized from its corner; the right-edge and bottom-edge grips in `DESIGN.md` are missing. Stage 7, "Right-edge grip and bottom-edge grip".
 - **No scrolling when the canvas is bigger than the window.** The part of the picture that does not fit cannot be seen, and the corner grip ends up outside the window or under the palette strip. Until scrolling exists, the only way back is to make the window bigger. Stage 6, "Scrolling when the canvas is larger than the window" and "The resize grips can be scrolled into view".
 - **Shrinking the canvas loses pixels for good.** There is no undo yet, so what is cropped off cannot be brought back. Stage 7, "Resize is one undo step", which needs stage 3.
+- **A line, rectangle or ellipse cannot be abandoned mid-drag.** Once the button is down on the canvas, letting go always draws the shape. Paint abandons it when the other mouse button is pressed during the drag; here that press is ignored. Stage 4, "Abandoning a line, rectangle or ellipse mid-drag".
+- **No Shift to constrain a shape.** A line goes at whatever angle the mouse gives, and a square or a circle has to be dragged out by eye. Paint holds them with Shift. Stage 4, "Shift while dragging", which needs the key events of stage 2.
+- **A drawn shape cannot be taken back.** There is no undo yet, and a filled rectangle or ellipse can cover a large part of the picture. Stage 3, "One stroke is one undo step".
 
 ## Decisions needed before a stage can start
 
@@ -126,6 +133,7 @@ These are the open questions from `DESIGN.md`, placed at the stage that needs th
 
 - Stage 3: how undo stores its steps, and whether levels or memory are limited
 - Stage 4: the keyboard shortcuts
+- Stage 4: how a shape is abandoned mid-drag: the other mouse button, as in Paint, or Escape, which needs key events
 - Stage 5: what happens when the window is closed with unsaved changes, given there are no dialogs
 
 ## Later, not scheduled

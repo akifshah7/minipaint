@@ -10,6 +10,17 @@
 #   secondary   after a right click on the blue swatch, a right-button drag leaves a blue
 #               diagonal across a black left-button one
 #   eyedropper  the eyedropper takes blue from a line, and the pencil then draws in it
+#   line        with the line tool, a held drag shows only the line to where the mouse is now,
+#               and letting go draws it
+#   rectangle   with the rectangle tool, a held drag shows only the outline of the box to where
+#               the mouse is now, and letting go draws it
+#   filled      with the filled style chosen, the rectangle tool shows and draws a solid block,
+#               and goes back to outlines when the outline style is chosen again
+#   ellipse     with the ellipse tool, a held drag shows only the ellipse that fits the box to
+#               where the mouse is now, and letting go draws it
+#   filled_ellipse  with the filled style chosen, the ellipse tool shows and draws a solid
+#               ellipse; the rectangle tool has the same style; and the ellipse goes back
+#               to outlines when the outline style is chosen again
 #   edge        a drag from the middle of the canvas into the grey beside it is cut off at the canvas edge
 #   resize      dragging the corner handle makes the canvas 700x520, and the new area can be drawn on
 set -eu
@@ -34,9 +45,23 @@ primary_box="20 580"
 secondary_box="32 590"
 pencil_button="18 18"
 eyedropper_button="18 50"
+line_button="18 82"
 # A spot on each tool button's face that its icon leaves clear.
 pencil_face="6 6"
 eyedropper_face="6 38"
+line_face="6 70"
+rectangle_button="18 114"
+rectangle_face="6 102"
+ellipse_button="18 146"
+ellipse_face="6 134"
+# The two style buttons below the tool buttons, which are there while the rectangle tool
+# or the ellipse tool is selected.
+outline_style_button="18 185"
+filled_style_button="18 217"
+outline_style_face="6 173"
+filled_style_face="6 205"
+# A spot on the frame of the first style button: toolbox grey when the style buttons are away.
+style_frame="4 171"
 
 "$bin" &
 pid=$!
@@ -80,6 +105,11 @@ drag() {
         mousemove --sync --window "$window" $(($4 + canvas_left)) $(($5 + canvas_top)) mouseup "$1"
 }
 
+# move_to <x> <y>: moves the mouse to a canvas position, leaving the buttons as they are.
+move_to() {
+    xdotool mousemove --sync --window "$window" $(($1 + canvas_left)) $(($2 + canvas_top))
+}
+
 # Takes a fresh picture of the window and checks the parts around the canvas area.
 frame_looks_right() {
     xwd -silent -id "$window" -out "$work/window.xwd" || return 1
@@ -116,16 +146,61 @@ colours_are() {
     [ "$(pixel $secondary_box)" = "$2" ] || return 1
 }
 
-# The current tool's button has a white face.
+# only_selected <face>: that tool button has the white face of the current tool, and no other has.
+only_selected() {
+    for face in "$pencil_face" "$eyedropper_face" "$line_face" "$rectangle_face" "$ellipse_face"; do
+        if [ "$face" = "$1" ]; then
+            [ "$(pixel $face)" = "#FFFFFF" ] || return 1
+        else
+            [ "$(pixel $face)" = "#C0C0C0" ] || return 1
+        fi
+    done
+}
+
 pencil_is_selected() {
-    [ "$(pixel $pencil_face)" = "#FFFFFF" ] || return 1
-    [ "$(pixel $eyedropper_face)" = "#C0C0C0" ] || return 1
+    only_selected "$pencil_face"
 }
 
 eyedropper_is_selected() {
     xwd -silent -id "$window" -out "$work/window.xwd" || return 1
-    [ "$(pixel $pencil_face)" = "#C0C0C0" ] || return 1
-    [ "$(pixel $eyedropper_face)" = "#FFFFFF" ] || return 1
+    only_selected "$eyedropper_face"
+}
+
+line_is_selected() {
+    xwd -silent -id "$window" -out "$work/window.xwd" || return 1
+    only_selected "$line_face"
+}
+
+# styles_show <outline face> <filled face>: the style buttons are there, with faces of
+# these colours. The style in use has a white face, like the current tool.
+styles_show() {
+    [ "$(pixel $style_frame)" = "#404040" ] || return 1
+    [ "$(pixel $outline_style_face)" = "$1" ] || return 1
+    [ "$(pixel $filled_style_face)" = "$2" ] || return 1
+}
+
+rectangle_outline_is_selected() {
+    xwd -silent -id "$window" -out "$work/window.xwd" || return 1
+    only_selected "$rectangle_face" || return 1
+    styles_show '#FFFFFF' '#C0C0C0' || return 1
+}
+
+rectangle_filled_is_selected() {
+    xwd -silent -id "$window" -out "$work/window.xwd" || return 1
+    only_selected "$rectangle_face" || return 1
+    styles_show '#C0C0C0' '#FFFFFF' || return 1
+}
+
+ellipse_outline_is_selected() {
+    xwd -silent -id "$window" -out "$work/window.xwd" || return 1
+    only_selected "$ellipse_face" || return 1
+    styles_show '#FFFFFF' '#C0C0C0' || return 1
+}
+
+ellipse_filled_is_selected() {
+    xwd -silent -id "$window" -out "$work/window.xwd" || return 1
+    only_selected "$ellipse_face" || return 1
+    styles_show '#C0C0C0' '#FFFFFF' || return 1
 }
 
 startup_looks_right() {
@@ -133,6 +208,7 @@ startup_looks_right() {
     [ "$(canvas_pixels '#FFFFFF')" = "307200" ] || return 1
     colours_are '#000000' '#FFFFFF' || return 1
     pencil_is_selected || return 1
+    [ "$(pixel $style_frame)" = "#C0C0C0" ] || return 1 # no style buttons for the pencil
 }
 
 # A drag from canvas 50,50 to 350,350 left an unbroken diagonal in the given colour and nothing else.
@@ -181,6 +257,227 @@ eyedropper_looks_right() {
     [ "$(canvas_pixels '#FFFFFF')" = "306798" ] || return 1
     colours_are '#0000FF' '#0000FF' || return 1
     pencil_is_selected || return 1                       # the eyedropper hands back to the pencil
+}
+
+# The line tool with the left button held: pressed at canvas 50,50 and moved to 350,350.
+line_preview_looks_right() {
+    diagonal_looks_right '#000000' || return 1
+    line_is_selected || return 1
+}
+
+# Then moved on to 350,50, still held, and later let go there: the diagonal is
+# gone and a level line is in its place.
+line_level_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 50 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 350 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 200)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 350 350)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "301" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306899" ] || return 1
+    line_is_selected || return 1
+}
+
+# Then a blue right-button line from 200,0 down to 200,100, across the black one.
+line_crossed_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 200 0)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 200 100)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 200 50)" = "#0000FF" ] || return 1 # where they cross, the later line wins
+    [ "$(canvas_pixels '#0000FF')" = "101" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "300" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306799" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    line_is_selected || return 1
+}
+
+# The rectangle tool with the left button held: pressed at canvas 50,50 and moved to 350,350.
+# The outline of a 301x301 box is shown and nothing inside it.
+rectangle_preview_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 50 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 350 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 350 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 200)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "1200" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306000" ] || return 1
+    rectangle_outline_is_selected || return 1
+}
+
+# Then moved back to 250,150, still held, and later let go there: the big outline is
+# gone and a 201x101 one is in its place.
+rectangle_smaller_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 50 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 250 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 150)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 250 150)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 150 100)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 350 350)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 50 350)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "600" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306600" ] || return 1
+    rectangle_outline_is_selected || return 1
+}
+
+# Then a blue right-button box from 300,200 up and left to 150,100, across the black one.
+rectangle_crossed_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 100)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 300 200)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 150 150)" = "#0000FF" ] || return 1 # where they cross, the later box wins
+    [ "$(canvas_pixel 250 100)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 200 125)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "500" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "598" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306102" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    rectangle_outline_is_selected || return 1
+}
+
+# The rectangle tool with the filled style and the left button held: pressed at canvas 50,50
+# and moved to 350,350. A solid 301x301 block is shown.
+filled_preview_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 50 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 350 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 49 50)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 351 351)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "90601" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "216599" ] || return 1
+    rectangle_filled_is_selected || return 1
+}
+
+# Then moved back to 250,150, still held, and later let go there: a 201x101 block
+# and nothing left of the bigger one.
+filled_smaller_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 50 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 250 150)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 150 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 251 151)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 350 350)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "20301" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "286899" ] || return 1
+    rectangle_filled_is_selected || return 1
+}
+
+# Then, with the outline style chosen again, a blue right-button box from 300,200 up and
+# left to 150,100: an outline only, part of it over the black block.
+filled_then_outline_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 100)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 300 200)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 200 100)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 200 125)" = "#000000" ] || return 1 # inside both: the block still shows
+    [ "$(canvas_pixel 275 150)" = "#FFFFFF" ] || return 1 # inside the outline only
+    [ "$(canvas_pixels '#0000FF')" = "500" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "20150" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "286550" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    rectangle_outline_is_selected || return 1
+}
+
+# The ellipse tool with the left button held: pressed at canvas 50,50 and moved to 350,350.
+# A circle 301 pixels across is shown, touching the middle of each side of that box.
+ellipse_preview_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 200 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 350 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 50)" = "#FFFFFF" ] || return 1   # the box's corner
+    [ "$(canvas_pixel 350 350)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 200 200)" = "#FFFFFF" ] || return 1 # the middle
+    [ "$(canvas_pixels '#000000')" = "848" ] || return 1  # once round, one pixel wide
+    [ "$(canvas_pixels '#FFFFFF')" = "306352" ] || return 1
+    ellipse_outline_is_selected || return 1
+}
+
+# Then moved back to 250,150, still held, and later let go there: the circle is gone
+# and an ellipse 201 wide and 101 high is in its place.
+ellipse_smaller_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 150 150)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 250 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 50)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 150 100)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 200 350)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 350 200)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "448" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306752" ] || return 1
+    ellipse_outline_is_selected || return 1
+}
+
+# Then a blue right-button ellipse in the box from 300,200 up and left to 150,100,
+# across the black one. The two share two pixels, which the later one takes.
+ellipse_crossed_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 225 100)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 225 200)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 300 150)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 150 150)" = "#0000FF" ] || return 1 # the bottom of the black one too
+    [ "$(canvas_pixel 225 150)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "360" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "446" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306394" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    ellipse_outline_is_selected || return 1
+}
+
+# The ellipse tool with the filled style and the left button held: pressed at canvas 50,50
+# and moved to 350,350. A solid disc 301 pixels across is shown.
+filled_ellipse_preview_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 200 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 350 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 200)" = "#000000" ] || return 1 # the middle
+    [ "$(canvas_pixel 95 95)" = "#000000" ] || return 1   # just inside the rim, towards the corner
+    [ "$(canvas_pixel 93 93)" = "#FFFFFF" ] || return 1   # just outside it
+    [ "$(canvas_pixel 50 50)" = "#FFFFFF" ] || return 1   # the box's corner
+    [ "$(canvas_pixels '#000000')" = "71129" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "236071" ] || return 1
+    ellipse_filled_is_selected || return 1
+}
+
+# Then moved back to 250,150, still held, and later let go there: a solid ellipse
+# 201 wide and 101 high, and nothing left of the disc.
+filled_ellipse_smaller_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 250 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 150 150)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 150 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 60 60)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 200 200)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "15945" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "291255" ] || return 1
+    ellipse_filled_is_selected || return 1
+}
+
+# Then, with the outline style chosen again, a blue right-button ellipse in the box from
+# 300,200 up and left to 150,100: an outline only, part of it over the black ellipse.
+filled_ellipse_then_outline_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 225 100)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 225 200)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 300 150)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 200 125)" = "#000000" ] || return 1 # inside both: the black still shows
+    [ "$(canvas_pixel 275 150)" = "#FFFFFF" ] || return 1 # inside the outline only
+    [ "$(canvas_pixels '#0000FF')" = "360" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "15829" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "291011" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    ellipse_outline_is_selected || return 1
 }
 
 # A drag from canvas 320,240 to 716,292, which is 76 pixels right of the canvas:
@@ -258,6 +555,97 @@ eyedropper)
     click 1 $((200 + canvas_left)) $((200 + canvas_top))
     drag 1 50 300 150 300
     wait_until eyedropper_looks_right "the eyedropper did not take blue from the line for the pencil to draw with"
+    ;;
+line)
+    click 1 $line_button
+    wait_until line_is_selected "a click on the line button did not select it"
+    move_to 50 50
+    xdotool mousedown 1
+    move_to 350 350
+    wait_until line_preview_looks_right "dragging with the line tool did not show the line so far"
+    move_to 350 50
+    wait_until line_level_looks_right "the line being dragged did not follow the mouse, or left a trail"
+    xdotool mouseup 1
+    move_to 400 300
+    wait_until line_level_looks_right "letting go did not leave the line as it was shown"
+    click 3 $blue_swatch
+    drag 3 200 0 200 100
+    wait_until line_crossed_looks_right "a second line, with the right button, was not drawn across the first"
+    ;;
+rectangle)
+    click 1 $rectangle_button
+    wait_until rectangle_outline_is_selected "a click on the rectangle button did not select it and show its style buttons"
+    move_to 50 50
+    xdotool mousedown 1
+    move_to 350 350
+    wait_until rectangle_preview_looks_right "dragging with the rectangle tool did not show the outline so far"
+    move_to 250 150
+    wait_until rectangle_smaller_looks_right "the outline being dragged did not follow the mouse, or left a trail"
+    xdotool mouseup 1
+    move_to 400 300
+    wait_until rectangle_smaller_looks_right "letting go did not leave the rectangle as it was shown"
+    click 3 $blue_swatch
+    drag 3 300 200 150 100
+    wait_until rectangle_crossed_looks_right "a second rectangle, with the right button, was not drawn across the first"
+    ;;
+filled)
+    click 1 $rectangle_button
+    wait_until rectangle_outline_is_selected "a click on the rectangle button did not select it and show its style buttons"
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "a click on the filled style button did not select it"
+    move_to 50 50
+    xdotool mousedown 1
+    move_to 350 350
+    wait_until filled_preview_looks_right "dragging with the filled style did not show a solid block"
+    move_to 250 150
+    wait_until filled_smaller_looks_right "the block being dragged did not follow the mouse, or left a trail"
+    xdotool mouseup 1
+    move_to 400 300
+    wait_until filled_smaller_looks_right "letting go did not leave the block as it was shown"
+    click 3 $blue_swatch
+    click 1 $outline_style_button
+    wait_until rectangle_outline_is_selected "a click on the outline style button did not select it"
+    drag 3 300 200 150 100
+    wait_until filled_then_outline_looks_right "after going back to the outline style, an outline was not drawn"
+    ;;
+ellipse)
+    click 1 $ellipse_button
+    wait_until ellipse_outline_is_selected "a click on the ellipse button did not select it and show its style buttons"
+    move_to 50 50
+    xdotool mousedown 1
+    move_to 350 350
+    wait_until ellipse_preview_looks_right "dragging with the ellipse tool did not show the ellipse so far"
+    move_to 250 150
+    wait_until ellipse_smaller_looks_right "the ellipse being dragged did not follow the mouse, or left a trail"
+    xdotool mouseup 1
+    move_to 400 300
+    wait_until ellipse_smaller_looks_right "letting go did not leave the ellipse as it was shown"
+    click 3 $blue_swatch
+    drag 3 300 200 150 100
+    wait_until ellipse_crossed_looks_right "a second ellipse, with the right button, was not drawn across the first"
+    ;;
+filled_ellipse)
+    click 1 $ellipse_button
+    wait_until ellipse_outline_is_selected "a click on the ellipse button did not select it and show its style buttons"
+    click 1 $filled_style_button
+    wait_until ellipse_filled_is_selected "a click on the filled style button did not select it"
+    move_to 50 50
+    xdotool mousedown 1
+    move_to 350 350
+    wait_until filled_ellipse_preview_looks_right "dragging with the filled style did not show a solid ellipse"
+    move_to 250 150
+    wait_until filled_ellipse_smaller_looks_right "the ellipse being dragged did not follow the mouse, or left a trail"
+    xdotool mouseup 1
+    move_to 400 300
+    wait_until filled_ellipse_smaller_looks_right "letting go did not leave the ellipse as it was shown"
+    click 1 $rectangle_button
+    wait_until rectangle_filled_is_selected "the rectangle tool did not have the style chosen with the ellipse tool"
+    click 1 $ellipse_button
+    click 3 $blue_swatch
+    click 1 $outline_style_button
+    wait_until ellipse_outline_is_selected "a click on the outline style button did not select it"
+    drag 3 300 200 150 100
+    wait_until filled_ellipse_then_outline_looks_right "after going back to the outline style, an outline was not drawn"
     ;;
 edge)
     drag 1 320 240 716 292

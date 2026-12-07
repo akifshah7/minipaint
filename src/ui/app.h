@@ -47,6 +47,10 @@ public:
 
     Tool tool() const { return tool_; }
 
+    // How the rectangle and ellipse tools draw: one choice for both, kept while
+    // other tools are in use.
+    ShapeStyle shape_style() const { return shape_style_; }
+
     // True while the resize handle is being dragged. The canvas keeps its size
     // until the button is released; until then this is the size it would get.
     bool resizing() const { return press_ == Press::Resize; }
@@ -61,6 +65,7 @@ private:
     void select_tool(Tool tool);
     void pick_colour(int canvas_x, int canvas_y);
     void drag_resize_to(int x, int y);
+    void paint_shape_preview(PixelBuffer& out, int right, int bottom) const;
 
     // What a held mouse button is doing: nothing, using the current tool on
     // the canvas, or dragging the resize handle.
@@ -68,9 +73,11 @@ private:
 
     Canvas canvas_;
     Pencil pencil_;
+    ShapeTool shape_;
     Colour primary_ = kBlack;
     Colour secondary_ = kWhite;
     Tool tool_ = Tool::Pencil;
+    ShapeStyle shape_style_ = ShapeStyle::Outline;
     // The tool to go back to once the eyedropper has picked a colour.
     Tool tool_before_eyedropper_ = Tool::Pencil;
     // The press in progress and the button that started it. Until that button

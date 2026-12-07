@@ -73,9 +73,16 @@ void App::handle(const Event& event) {
             break;
         }
         if (event.x < Toolbox::kWidth) {
+            if (event.button != MouseButton::Left) {
+                break;
+            }
             const int button = Toolbox::button_at(event.x, event.y, palette_top());
-            if (button >= 0 && event.button == MouseButton::Left) {
+            const int style = Toolbox::has_styles(tool_) ? Toolbox::style_at(event.x, event.y, palette_top()) : -1;
+            if (button >= 0) {
                 select_tool(Toolbox::tool(button));
+            } else if (style >= 0 && Toolbox::style(style) != shape_style_) {
+                shape_style_ = Toolbox::style(style);
+                needs_repaint_ = true;
             }
             break;
         }
@@ -98,11 +105,28 @@ void App::handle(const Event& event) {
         }
         press_ = Press::Tool;
         pressed_button_ = event.button;
-        if (tool_ == Tool::Pencil) {
+        switch (tool_) {
+        case Tool::Pencil:
             pencil_.press(canvas_, canvas_x, canvas_y, colour_of(event.button));
             needs_repaint_ = true;
-        } else {
+            break;
+        case Tool::Eyedropper:
             pick_colour(canvas_x, canvas_y);
+            break;
+        case Tool::Line:
+            shape_.press(Shape::Line, canvas_x, canvas_y, colour_of(event.button));
+            needs_repaint_ = true;
+            break;
+        case Tool::Rectangle:
+            shape_.press(shape_style_ == ShapeStyle::Filled ? Shape::FilledRectangle : Shape::Rectangle, canvas_x,
+                         canvas_y, colour_of(event.button));
+            needs_repaint_ = true;
+            break;
+        case Tool::Ellipse:
+            shape_.press(shape_style_ == ShapeStyle::Filled ? Shape::FilledEllipse : Shape::Ellipse, canvas_x,
+                         canvas_y, colour_of(event.button));
+            needs_repaint_ = true;
+            break;
         }
         break;
     }
@@ -112,11 +136,23 @@ void App::handle(const Event& event) {
         }
         if (press_ == Press::Resize) {
             drag_resize_to(event.x, event.y);
-        } else if (tool_ == Tool::Pencil) {
+            break;
+        }
+        switch (tool_) {
+        case Tool::Pencil:
             pencil_.drag(canvas_, canvas_x, canvas_y);
             needs_repaint_ = true;
-        } else {
+            break;
+        case Tool::Eyedropper:
             pick_colour(canvas_x, canvas_y);
+            break;
+        case Tool::Line:
+        case Tool::Rectangle:
+        case Tool::Ellipse:
+            if (shape_.drag(canvas_x, canvas_y)) {
+                needs_repaint_ = true;
+            }
+            break;
         }
         break;
     case Event::Type::MouseUp:
@@ -128,17 +164,42 @@ void App::handle(const Event& event) {
             // New area takes the secondary colour; what no longer fits is cropped off.
             canvas_.resize(resize_width_, resize_height_, secondary_);
             needs_repaint_ = true;
-        } else if (tool_ == Tool::Pencil) {
+            press_ = Press::None;
+            break;
+        }
+        switch (tool_) {
+        case Tool::Pencil:
             pencil_.drag(canvas_, canvas_x, canvas_y);
             pencil_.release();
             needs_repaint_ = true;
-        } else {
+            break;
+        case Tool::Eyedropper:
             pick_colour(canvas_x, canvas_y);
             select_tool(tool_before_eyedropper_);
+            break;
+        case Tool::Line:
+        case Tool::Rectangle:
+        case Tool::Ellipse:
+            shape_.drag(canvas_x, canvas_y);
+            shape_.release(canvas_);
+            needs_repaint_ = true;
+            break;
         }
         press_ = Press::None;
         break;
     }
+}
+
+// Shows the shape being dragged as it would be drawn on release: the same
+// pixels in the same colour, on the part of the canvas that is on screen.
+// `right` and `bottom` are the window column and row where that part ends.
+void App::paint_shape_preview(PixelBuffer& out, int right, int bottom) const {
+    shape_.walk(0, 0, right - kCanvasLeft, bottom - kCanvasTop, [&](int canvas_x, int canvas_y) {
+        const int x = canvas_x + kCanvasLeft;
+        const int y = canvas_y + kCanvasTop;
+        out.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(window_width_) +
+                   static_cast<std::size_t>(x)] = shown_pixel(shape_.colour(), canvas_x, canvas_y);
+    });
 }
 
 void App::paint(PixelBuffer& out) {
@@ -157,6 +218,9 @@ void App::paint(PixelBuffer& out) {
             row[x] = shown_pixel(canvas_.get(canvas_x, canvas_y), canvas_x, canvas_y);
         }
     }
+    if (shape_.pending()) {
+        paint_shape_preview(out, right, bottom);
+    }
 
     ResizeHandle::paint(out, kCanvasLeft + canvas_.width(), kCanvasTop + canvas_.height());
     if (press_ == Press::Resize) {
@@ -164,7 +228,7 @@ void App::paint(PixelBuffer& out) {
     }
 
     // The toolbox and the palette go on last, over anything that reaches under them.
-    Toolbox::paint(out, palette_top(), tool_);
+    Toolbox::paint(out, palette_top(), tool_, shape_style_);
     Palette::paint(out, palette_top(), primary_, secondary_);
 
     needs_repaint_ = false;

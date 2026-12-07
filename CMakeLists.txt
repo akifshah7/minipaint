@@ -37,6 +37,18 @@ add_executable(test_toolbox tests/test_toolbox.cpp)
 target_link_libraries(test_toolbox PRIVATE minipaint_ui)
 add_test(NAME toolbox COMMAND test_toolbox)
 
+add_executable(test_line tests/test_line.cpp)
+target_link_libraries(test_line PRIVATE minipaint_ui)
+add_test(NAME line COMMAND test_line)
+
+add_executable(test_rectangle tests/test_rectangle.cpp)
+target_link_libraries(test_rectangle PRIVATE minipaint_ui)
+add_test(NAME rectangle COMMAND test_rectangle)
+
+add_executable(test_ellipse tests/test_ellipse.cpp)
+target_link_libraries(test_ellipse PRIVATE minipaint_ui)
+add_test(NAME ellipse COMMAND test_ellipse)
+
 add_executable(test_resize tests/test_resize.cpp)
 target_link_libraries(test_resize PRIVATE minipaint_ui)
 add_test(NAME resize COMMAND test_resize)
@@ -50,7 +62,7 @@ find_program(XDOTOOL xdotool)
 find_program(XWD xwd)
 find_program(IM_CONVERT convert)
 if(XVFB_RUN AND XDOTOOL AND XWD AND IM_CONVERT)
-    foreach(check startup pencil palette secondary eyedropper edge resize)
+    foreach(check startup pencil palette secondary eyedropper line rectangle filled ellipse filled_ellipse edge resize)
         add_test(NAME smoke_${check}
                  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.sh ${check}
                          $<TARGET_FILE:minipaint> ${CMAKE_CURRENT_BINARY_DIR}/smoke_${check})
