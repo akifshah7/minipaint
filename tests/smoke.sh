@@ -6,6 +6,16 @@
 #
 #   startup     the window opens showing a blank white canvas on grey, with toolbox and palette
 #   pencil      one fast left-button drag leaves an unbroken black diagonal
+#   undo        Ctrl+Z takes back the last pencil stroke and leaves the one before it whole;
+#               a second Ctrl+Z takes that one back too, and a third does nothing
+#   redo        Ctrl+Y brings back, one at a time, two pencil strokes that Ctrl+Z took back;
+#               after a new stroke is drawn, Ctrl+Y no longer brings back an undone one
+#   undo_shape  Ctrl+Z takes back a filled rectangle drawn over a pencil stroke and leaves the
+#               stroke whole; a second Ctrl+Z takes back the stroke
+#   undo_resize Ctrl+Z gives a canvas cropped to 300x200 its size back, with the part of a
+#               stroke that was cropped off; Ctrl+Y crops it again
+#   undo_move   Ctrl+Z puts a moved selection's pixels back where they were and fills the hole,
+#               while they still float and after they are put down; Ctrl+Y moves them again
 #   palette     after a click on the red swatch, the same drag leaves a red diagonal
 #   secondary   after a right click on the blue swatch, a right-button drag leaves a blue
 #               diagonal across a black left-button one
@@ -363,6 +373,71 @@ secondary_looks_right() {
     [ "$(canvas_pixels '#000000')" = "300" ] || return 1
     [ "$(canvas_pixels '#FFFFFF')" = "306599" ] || return 1
     colours_are '#000000' '#0000FF' || return 1
+}
+
+# The blue stroke of the two above is taken back: the black one is whole again where they crossed.
+undo_one_looks_right() {
+    diagonal_looks_right '#000000' || return 1
+    colours_are '#000000' '#0000FF' || return 1
+}
+
+# Both strokes are taken back; the colours stay as they were chosen.
+undo_both_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "307200" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+}
+
+# The black diagonal, with two level lines of 101 pixels drawn after the blue stroke was
+# taken back. The blue stroke has not come back.
+redo_discarded_looks_right() {
+    window_looks_right || return 1
+    [ "$(region_pixels "101x1+$((50 + canvas_left))+$((320 + canvas_top))" '#000000')" = "101" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "503" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "0" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306697" ] || return 1
+}
+
+# A black diagonal with a black block, 100x50 from canvas 100,100, drawn over part of it.
+undo_block_drawn_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 199 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 100 149)" = "#000000" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5251" ] || return 1 # the block, and the 251 pixels of the diagonal outside it
+    [ "$(canvas_pixels '#FFFFFF')" = "301949" ] || return 1
+}
+
+# The block is taken back: the diagonal is whole, and the filled rectangle tool is still chosen.
+undo_block_taken_back_looks_right() {
+    diagonal_looks_right '#000000' || return 1
+    only_selected "$rectangle_face" || return 1
+    styles_show '#C0C0C0' '#FFFFFF' || return 1
+}
+
+undo_all_taken_back_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "307200" ] || return 1
+}
+
+# The canvas with the black diagonal, cropped to 300x200 by its handle: the diagonal ends
+# at the new bottom edge.
+shrunk_looks_right() {
+    frame_looks_right || return 1
+    canvas_is 300 200 || return 1
+    [ "$(canvas_pixel 199 199)" = "#000000" ] || return 1
+    [ "$(region_pixels "300x200+$canvas_left+$canvas_top" '#000000')" = "150" ] || return 1
+    [ "$(region_pixels "300x200+$canvas_left+$canvas_top" '#FFFFFF')" = "59850" ] || return 1
+    # Right of the smaller canvas: 456x560 pixels of grey less the 8x8 handle.
+    [ "$(region_pixels 456x560+344+0 '#808080')" = "255296" ] || return 1
+    colours_are '#000000' '#FFFFFF' || return 1
+}
+
+# After a third Ctrl+Z, a level line from canvas 50,300 to 150,300 is the only thing drawn.
+undo_then_drawn_looks_right() {
+    window_looks_right || return 1
+    [ "$(region_pixels "101x1+$((50 + canvas_left))+$((300 + canvas_top))" '#000000')" = "101" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "101" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "307099" ] || return 1
 }
 
 # A blue diagonal from the right button, then a blue level line from the left
@@ -747,6 +822,33 @@ move_kept_looks_right() {
     pencil_is_selected || return 1
 }
 
+# For the undo_move check, which starts as the move check does. The move is taken back: the
+# block is where it was drawn, there is no hole and no outline.
+undo_move_back_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 199 149)" = "#000000" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "0" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "302200" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    select_is_selected || return 1
+}
+
+# The move by 180,130 is done again, put down: the block is from 280,230 to 379,279, the
+# hole is where the box was, and there is no outline.
+undo_move_redone_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 80 80)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 219 169)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 280 230)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 379 279)" = "#000000" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "12600" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "289600" ] || return 1
+    select_is_selected || return 1
+}
+
 # For the delete check, which starts as the move check does. After the Delete key: all of
 # the box from 80,80 to 219,169 is blue, the block in it included, and the outline is gone.
 delete_wiped_looks_right() {
@@ -950,6 +1052,94 @@ open_new)
 pencil)
     drag 1 50 50 350 350
     wait_until pencil_looks_right "a fast left-button drag did not leave an unbroken black diagonal"
+    ;;
+undo)
+    click 3 $blue_swatch
+    drag 1 50 50 350 350
+    drag 3 350 50 50 350
+    wait_until secondary_looks_right "two strokes that cross could not be drawn"
+    xdotool key ctrl+z
+    wait_until undo_one_looks_right "Ctrl+Z did not take back the last stroke and leave the one before it whole"
+    xdotool key ctrl+z
+    wait_until undo_both_looks_right "a second Ctrl+Z did not take back the first stroke"
+    xdotool key ctrl+z
+    drag 1 50 300 150 300
+    wait_until undo_then_drawn_looks_right "a Ctrl+Z with nothing left to take back got in the way of drawing"
+    ;;
+redo)
+    click 3 $blue_swatch
+    drag 1 50 50 350 350
+    drag 3 350 50 50 350
+    wait_until secondary_looks_right "two strokes that cross could not be drawn"
+    xdotool key ctrl+z
+    xdotool key ctrl+z
+    wait_until undo_both_looks_right "Ctrl+Z twice did not take back both strokes"
+    xdotool key ctrl+y
+    wait_until undo_one_looks_right "Ctrl+Y did not bring back the first stroke alone"
+    xdotool key ctrl+y
+    wait_until secondary_looks_right "a second Ctrl+Y did not bring back the second stroke across the first"
+    xdotool key ctrl+y
+    xdotool key ctrl+z
+    wait_until undo_one_looks_right "Ctrl+Z after the two Ctrl+Y did not take the second stroke back again"
+    drag 1 50 300 150 300
+    xdotool key ctrl+y
+    drag 1 50 320 150 320
+    wait_until redo_discarded_looks_right "Ctrl+Y brought back an undone stroke after a new one was drawn"
+    ;;
+undo_resize)
+    drag 1 50 50 350 350
+    wait_until pencil_looks_right "a fast left-button drag did not leave an unbroken black diagonal"
+    # The handle of the 640x480 canvas, grabbed 3 pixels in.
+    drag 1 643 483 303 203
+    wait_until shrunk_looks_right "dragging the corner handle did not crop the canvas to 300x200"
+    xdotool key ctrl+z
+    wait_until pencil_looks_right "Ctrl+Z did not give the canvas its size back with the cropped part of the stroke"
+    xdotool key ctrl+y
+    wait_until shrunk_looks_right "Ctrl+Y did not crop the canvas to 300x200 again"
+    xdotool key ctrl+z
+    xdotool key ctrl+z
+    wait_until undo_all_taken_back_looks_right "Ctrl+Z twice did not undo the resize and then the stroke before it"
+    ;;
+undo_move)
+    click 3 $blue_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    drag 1 80 80 219 169
+    wait_until move_marked_looks_right "a box could not be marked around a drawn block"
+    drag 1 150 120 330 250
+    wait_until move_on_looks_right "the box could not be moved"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not put the floating pixels back where they were and fill the hole"
+    xdotool key ctrl+y
+    wait_until undo_move_redone_looks_right "Ctrl+Y did not move the pixels again and put them down"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not take back the move that Ctrl+Y brought back"
+    drag 1 80 80 219 169
+    drag 1 150 120 330 250
+    drag 1 300 250 320 260
+    click 1 $((520 + canvas_left)) $((420 + canvas_top))
+    wait_until move_put_down_looks_right "a box moved twice could not be put down by a click outside it"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not take back a move of two drags that had been put down"
+    xdotool key ctrl+z
+    wait_until undo_all_taken_back_looks_right "a second Ctrl+Z did not take back the rectangle drawn before the move"
+    ;;
+undo_shape)
+    drag 1 50 50 350 350
+    wait_until pencil_looks_right "a fast left-button drag did not leave an unbroken black diagonal"
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    wait_until undo_block_drawn_looks_right "a filled rectangle could not be drawn over a stroke"
+    xdotool key ctrl+z
+    wait_until undo_block_taken_back_looks_right "Ctrl+Z did not take back the filled rectangle and leave the stroke under it whole"
+    xdotool key ctrl+z
+    wait_until undo_all_taken_back_looks_right "a second Ctrl+Z did not take back the stroke drawn before the rectangle"
     ;;
 palette)
     click 1 $red_swatch

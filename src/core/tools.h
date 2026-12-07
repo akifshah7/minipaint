@@ -7,6 +7,7 @@
 #include "core/canvas.h"
 #include "core/colour.h"
 #include "core/draw.h"
+#include "core/history.h"
 
 namespace minipaint {
 
@@ -21,12 +22,14 @@ public:
     // mouse leaves a connected stroke. Does nothing unless pressed.
     void drag(Canvas& canvas, int x, int y);
 
-    void release() { drawing_ = false; }
+    // Ends the stroke and hands back the pixels it changed, as one undo step.
+    Step release();
 
     bool drawing() const { return drawing_; }
 
 private:
     bool drawing_ = false;
+    Step stroke_;
     int last_x_ = 0;
     int last_y_ = 0;
     Colour colour_;
@@ -51,8 +54,9 @@ public:
     // Moves the far end. Returns true when that changed the shape. Does nothing unless pressed.
     bool drag(int x, int y);
 
-    // Draws the shape on the canvas. Does nothing unless pressed.
-    void release(Canvas& canvas);
+    // Draws the shape on the canvas and hands back the pixels that changed,
+    // as one undo step. Does nothing unless pressed.
+    Step release(Canvas& canvas);
 
     // True between press and release; the shape below is then the one release would draw.
     bool pending() const { return pending_; }
@@ -164,7 +168,14 @@ public:
 
     // Drops the selection, and ends a drag: floating pixels are put down on
     // the canvas. Returns true when there was a selection to drop.
-    bool drop(Canvas& canvas);
+    //
+    // With `moved` given, a move is recorded there as one undo step: for
+    // pixels that were lifted off the canvas, all that changed since just
+    // before the lift, which is the hole and the place they land. Undoing it
+    // leaves the canvas as if the box had never been moved. A box put down
+    // where it was lifted from changes nothing and records nothing. Neither
+    // does a pasted block: it was never on the canvas.
+    bool drop(Canvas& canvas, Step* moved = nullptr);
 
     // Copies what is selected into `block`: the box's pixels on the canvas,
     // or the floating ones, those hanging over the edge included. Nothing
@@ -202,6 +213,10 @@ public:
     // and the canvas has what is under them.
     bool floating() const { return !lifted_.empty(); }
 
+    // True when the floating pixels were lifted off the canvas, leaving a
+    // hole, and false when they were pasted.
+    bool lifted_off_canvas() const { return holed_; }
+
     // The floating pixel at a canvas position inside the box.
     Colour lifted(int x, int y) const {
         return lifted_[static_cast<std::size_t>(y - top()) * static_cast<std::size_t>(width()) +
@@ -222,7 +237,11 @@ private:
     // During a move: where in the box it is held, measured from its top-left pixel.
     int grab_x_ = 0;
     int grab_y_ = 0;
+    // What the hole is filled with, and once the box is lifted, where the hole is and that there is one.
     Colour hole_;
+    bool holed_ = false;
+    int hole_left_ = 0;
+    int hole_top_ = 0;
     // The floating pixels, row by row, width() by height() of them; empty when nothing floats.
     std::vector<Colour> lifted_;
 };

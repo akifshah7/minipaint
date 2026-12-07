@@ -56,6 +56,12 @@ bool our_key(SDL_Keycode sdl_key, minipaint::Key& key) {
     case SDLK_x:
         key = minipaint::Key::X;
         return true;
+    case SDLK_y:
+        key = minipaint::Key::Y;
+        return true;
+    case SDLK_z:
+        key = minipaint::Key::Z;
+        return true;
     default:
         return false;
     }

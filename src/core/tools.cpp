@@ -1,5 +1,7 @@
 #include "core/tools.h"
 
+#include <utility>
+
 #include "core/draw.h"
 
 namespace minipaint {
@@ -9,16 +11,22 @@ void Pencil::press(Canvas& canvas, int x, int y, Colour colour) {
     last_x_ = x;
     last_y_ = y;
     colour_ = colour;
-    canvas.set(x, y, colour);
+    stroke_ = Step();
+    stroke_.set(canvas, x, y, colour);
 }
 
 void Pencil::drag(Canvas& canvas, int x, int y) {
     if (!drawing_) {
         return;
     }
-    draw_line(canvas, last_x_, last_y_, x, y, colour_);
+    walk_line(last_x_, last_y_, x, y, [&](int line_x, int line_y) { stroke_.set(canvas, line_x, line_y, colour_); });
     last_x_ = x;
     last_y_ = y;
+}
+
+Step Pencil::release() {
+    drawing_ = false;
+    return std::exchange(stroke_, Step());
 }
 
 void ShapeTool::press(Shape shape, int x, int y, Colour colour) {
@@ -40,12 +48,14 @@ bool ShapeTool::drag(int x, int y) {
     return true;
 }
 
-void ShapeTool::release(Canvas& canvas) {
+Step ShapeTool::release(Canvas& canvas) {
+    Step drawn;
     if (!pending_) {
-        return;
+        return drawn;
     }
-    walk(0, 0, canvas.width(), canvas.height(), [&](int x, int y) { canvas.set(x, y, colour_); });
+    walk(0, 0, canvas.width(), canvas.height(), [&](int x, int y) { drawn.set(canvas, x, y, colour_); });
     pending_ = false;
+    return drawn;
 }
 
 bool SelectTool::press(Canvas& canvas, int x, int y, Colour hole) {
@@ -53,7 +63,10 @@ bool SelectTool::press(Canvas& canvas, int x, int y, Colour hole) {
         drag_ = Drag::Move;
         grab_x_ = x - left();
         grab_y_ = y - top();
-        hole_ = hole;
+        // The hole keeps the colour it was given when the box was lifted.
+        if (!floating()) {
+            hole_ = hole;
+        }
         return false;
     }
     const bool dropped = drop(canvas);
@@ -96,6 +109,9 @@ bool SelectTool::drag(Canvas& canvas, int x, int y) {
 
 // Takes the box's pixels off the canvas. The box is still where it was dragged out, so all of it is on the canvas.
 void SelectTool::lift(Canvas& canvas) {
+    holed_ = true;
+    hole_left_ = left();
+    hole_top_ = top();
     lifted_.reserve(static_cast<std::size_t>(width()) * static_cast<std::size_t>(height()));
     for (int y = top(); y < top() + height(); ++y) {
         for (int x = left(); x < left() + width(); ++x) {
@@ -105,16 +121,41 @@ void SelectTool::lift(Canvas& canvas) {
     }
 }
 
-bool SelectTool::drop(Canvas& canvas) {
+bool SelectTool::drop(Canvas& canvas, Step* moved) {
     const bool dropped = active();
     if (floating()) {
         const int x_first = std::max(left(), 0);
         const int x_last = std::min(left() + width(), canvas.width()) - 1;
         const int y_first = std::max(top(), 0);
         const int y_last = std::min(top() + height(), canvas.height()) - 1;
-        for (int y = y_first; y <= y_last; ++y) {
-            for (int x = x_first; x <= x_last; ++x) {
-                canvas.set(x, y, lifted(x, y));
+        if (holed_) {
+            // The lifted pixels go back where they came from first, so that
+            // the step sees the canvas as it was before the lift. Then the
+            // hole and the landing are made again through the step.
+            for (int y = 0; y < height(); ++y) {
+                for (int x = 0; x < width(); ++x) {
+                    canvas.set(hole_left_ + x, hole_top_ + y, lifted(left() + x, top() + y));
+                }
+            }
+            if (left() != hole_left_ || top() != hole_top_) {
+                Step unrecorded;
+                Step& step = moved != nullptr ? *moved : unrecorded;
+                for (int y = hole_top_; y < hole_top_ + height(); ++y) {
+                    for (int x = hole_left_; x < hole_left_ + width(); ++x) {
+                        step.set(canvas, x, y, hole_);
+                    }
+                }
+                for (int y = y_first; y <= y_last; ++y) {
+                    for (int x = x_first; x <= x_last; ++x) {
+                        step.set(canvas, x, y, lifted(x, y));
+                    }
+                }
+            }
+        } else {
+            for (int y = y_first; y <= y_last; ++y) {
+                for (int x = x_first; x <= x_last; ++x) {
+                    canvas.set(x, y, lifted(x, y));
+                }
             }
         }
     }
@@ -153,6 +194,7 @@ bool SelectTool::paste(Canvas& canvas, const PixelBlock& block) {
     start_y_ = 0;
     end_x_ = block.width - 1;
     end_y_ = block.height - 1;
+    holed_ = false;
     lifted_ = block.pixels;
     return true;
 }
@@ -174,6 +216,7 @@ bool SelectTool::wipe(Canvas& canvas, Colour fill) {
 void SelectTool::forget() {
     // Gives the memory back as well: a lifted box can be as large as the canvas.
     std::vector<Colour>().swap(lifted_);
+    holed_ = false;
     drag_ = Drag::None;
     end_x_ = start_x_;
     end_y_ = start_y_;

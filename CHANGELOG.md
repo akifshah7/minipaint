@@ -1,5 +1,66 @@
 # Changelog
 
+## 2026-12-07: undo and redo
+
+Later the same day as the selection below. Ctrl+Z takes back the last thing done: a pencil stroke, a line, a rectangle, an ellipse, a resize of the canvas or a move of the selection. Pressed again, it goes back through the ones before, in turn. Ctrl+Y brings back what Ctrl+Z took back. A canvas shrunk by accident no longer loses what was cropped off, and a moved selection can be put back where it was. A delete, a cut and a paste are not undo steps yet.
+
+### Added
+
+- **Ctrl+Z.** Takes back the last step: every pixel it changed gets back the colour it had before, alpha included. Pressed again, it takes back the step before that, and so on, the latest first.
+- **Ctrl+Y.** Brings back the step undone last, exactly as it was. Pressed again, it brings back the one undone before that, so the steps return in the order they were made. Undo and redo can go back and forth any number of times.
+- **One stroke, one step.** A pencil stroke is everything drawn between the button going down and coming up, however far the mouse went. A click is a stroke of one pixel. A stroke with either button is a step.
+- **One shape, one step.** A line, a rectangle or an ellipse, outline or filled, becomes a step when the button comes up and it is drawn. Strokes and shapes are taken back in the order they were drawn, whichever tool is chosen when Ctrl+Z is pressed.
+- **One resize, one step.** A resize by the corner handle remembers the old size and the pixels it cropped off. Ctrl+Z gives the canvas its old size back with those pixels in place; Ctrl+Y resizes it again, with new area in the colour it was first given. Strokes and shapes from before a resize can be undone once the resize has been.
+- **One move, one step.** A move of the selection runs from the first drag, which lifts its pixels, to the moment they are put down, however many drags come between. Ctrl+Z after that puts the pixels back where they were lifted from and gives the hole and the place they landed on what they had before, anything that hung over the canvas's edge included. Ctrl+Y makes the hole and puts them down again.
+- **Ctrl+Z while the selection floats.** Before the moved pixels are put down, Ctrl+Z takes the move back just the same and drops the selection. Ctrl+Y then brings the move back with the pixels put down where they were floating.
+- **History.** `src/core/history.h` has the step, which is either the pixels a change set with what each was before, or a change of canvas size, and the lists of steps that can be undone and redone. The pencil records its stroke as it draws and hands it over when the button comes up; the shape tool hands over what it drew, and the select tool what a move changed when it puts the pixels down.
+- **Key events.** Y and Z are passed on along with Delete, C, V and X.
+- **Tests.** Two new test programs, `history` and `undo`, and five new smoke checks, which press the real keys in the real window: `undo` over two crossing strokes, `redo` over the same two, `undo_shape` over a filled rectangle drawn on a stroke, `undo_resize` over a canvas cropped through a stroke, and `undo_move` over a moved block, floating and put down. The `move` test program has new cases for the step a move records. All forty-six run with `ctest --test-dir build`.
+- **Screenshots.** `undo-two-strokes` and `undo-last-stroke-taken-back`: a black and a blue stroke that cross, then the black one alone and whole after one Ctrl+Z. `undo-shape-over-strokes` and `undo-shape-taken-back`: a filled blue ellipse over two strokes, then the strokes whole again. `undo-resize-cropped` and `undo-resize-brought-back`: a canvas cropped to 300 × 200, then at its old size with all that was on it. `undo-move-floating` and `undo-move-put-back`: a moved box floating beside its yellow hole, then back where it was. Ctrl+Y gives back the first picture of each pair, the last with the box put down.
+
+### Decided
+
+- Undo is Ctrl+Z and redo is Ctrl+Y. Z and Y without Ctrl do nothing, so they are free for other uses.
+- While a mouse button is held on the canvas or on the resize handle, Ctrl+Z and Ctrl+Y wait, as the other keys do. A stroke cannot be undone half-way through, nor a shape, a resize or a selection while it is dragged.
+- A stroke or a shape that changes no pixel, such as white drawn on white, is not a step. Every Ctrl+Z that does anything changes the picture.
+- Drawing a new stroke or shape after an undo discards the redo steps, as `DESIGN.md` says, and so does a resize. One that changes no pixel is not a step and discards nothing.
+- A drag of the resize handle that ends at the size the canvas has is not a step.
+- Undoing or redoing a resize drops the selection, as resizing by the handle does. Undoing or redoing a stroke or a shape keeps a box that is marked.
+- A resize puts a moved or pasted selection down before it crops, as before. For a moved one that makes two steps, the move and then the resize.
+- A move becomes a step when its pixels are put down, by whatever puts them down: a click outside the box, a new box, another tool, the eyedropper, a resize. Marking a box, and taking hold of one without dragging, are not steps.
+- While moved pixels float, Ctrl+Z takes back their move and nothing more, and Ctrl+Y does nothing: the move in progress comes after anything that was undone. Putting the pixels down discards the redo steps, as drawing does.
+- Taking back a move while its pixels float drops the selection. The box is not marked again where it was.
+- A selection put down exactly where it was lifted from has changed nothing and is not a step. Ctrl+Z while it floats there drops it and goes no further back.
+- A redone move is put down. It does not float again.
+- The two colours, the tool and the shape style are not part of what is undone or redone. A redone stroke comes back in the colour it was drawn in, whatever the colours are now.
+- With nothing to take back, Ctrl+Z does nothing; with nothing undone, Ctrl+Y does nothing.
+- Anything else that changes the picture makes the program forget the steps before it, undone ones included: Delete, Ctrl+X and Ctrl+V. None of these is an undo step yet, and taking back or bringing back a step from before one would put old pixels over what it did. Ctrl+Z and Ctrl+Y then do nothing until something new is drawn, moved or resized. As each of these becomes a step of its own, it stops forgetting.
+- Delete or Ctrl+X on moved pixels that still float throws them away and leaves the hole, as before. That is a delete, not a move, so it forgets the steps too.
+- A pasted block is not a step, floating or put down, moved or not: Ctrl+Z does not take it away.
+- What changes no pixel keeps the steps: picking a colour, the eyedropper, choosing a tool or a style, marking a box and Ctrl+C.
+- Ctrl+V forgets the steps although the pasted block only floats over the canvas. Pasting will be a step of its own, and Ctrl+Z should not reach past it to what is underneath.
+- The hole of a moved selection keeps the colour it was given when the pixels were lifted, through undo and redo, whatever the secondary colour is by then.
+
+### Provisional, easy to change
+
+- A step is stored as the pixels it changed, in runs along a row: where each run starts, how long it is, and one colour for each of its pixels. That colour is what the pixel was before; undoing the step trades it for the one on the canvas, so an undone step holds what it drew, and takes no more room. A lone pixel takes ten bytes and a pixel in a long run about four, so a pencil stroke is small and a filled shape takes about what its part of the canvas does: 1.2 MB for a filled rectangle over the whole 640 × 480 canvas, 256 MB over the whole of the largest one. A move is stored the same way, as the pixels of the hole and of the landing: up to twice the box, 512 MB for the whole of the largest canvas moved aside. A resize is stored as the old size, the new one, the colour new area was filled with and the cropped pixels, four bytes each: shrinking the largest canvas to nothing keeps 256 MB. How steps are stored is still an open question in `DESIGN.md`.
+- Nothing limits the number of steps or the memory they take. That question is open too. Filled shapes and shrinks make it matter: a hundred filled shapes that each cover a 640 × 480 canvas keep 120 MB.
+
+### Changed
+
+- The pencil and the shape tool set their pixels through the step they record, which leaves alone the pixels that already have the colour drawn.
+- Moving a selection no longer loses what it covers when it is put down, what was in the hole, or what hangs over the edge: the move's undo step keeps them.
+- A resize no longer loses the pixels it crops off: they are kept in its undo step.
+- `FEATURES.md`: all four items of stage 3 are ticked, and so is "Resize is one undo step" in stage 7; the key events item of stage 2 names Y and Z; "A drawn shape cannot be taken back" and "Shrinking the canvas loses pixels for good" are gone from "Found while building", the entries there about the selection now say that a delete, a cut and a paste are what is not a step yet; "Every selection action is undoable" in stage 9 says a move is and stays unticked; and there are three new entries for the gaps below.
+
+### Found, not done yet
+
+All three are also in `FEATURES.md`.
+
+- Undo and redo stop at the last delete, cut or paste of the selection. Those still cannot be taken back, and neither can anything done before them.
+- Nothing limits how many steps are kept.
+- Ctrl+Shift+Z, the other usual key for redo, undoes instead. Whether Shift is held is not passed on yet, so it arrives as Ctrl+Z.
+
 ## 2026-12-07: selection
 
 Later the same day as the PNG files below. The toolbox has a sixth tool, select. It marks out a box with a dashed outline, and the box can be moved, deleted, copied, cut and pasted. These are the first things in the program done from the keyboard.

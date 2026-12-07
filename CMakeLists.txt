@@ -8,7 +8,7 @@ add_compile_options(-Wall -Wextra)
 
 # core and ui are never given SDL: the tests link only these two.
 add_library(minipaint_core STATIC src/core/canvas.cpp src/core/checksum.cpp src/core/deflate.cpp src/core/draw.cpp
-            src/core/inflate.cpp src/core/png.cpp src/core/tools.cpp)
+            src/core/history.cpp src/core/inflate.cpp src/core/png.cpp src/core/tools.cpp)
 target_include_directories(minipaint_core PUBLIC src)
 
 add_library(minipaint_ui STATIC src/ui/app.cpp src/ui/palette.cpp src/ui/pixels.cpp src/ui/resize.cpp
@@ -29,6 +29,10 @@ add_test(NAME canvas COMMAND test_canvas)
 add_executable(test_draw tests/test_draw.cpp)
 target_link_libraries(test_draw PRIVATE minipaint_core)
 add_test(NAME draw COMMAND test_draw)
+
+add_executable(test_history tests/test_history.cpp)
+target_link_libraries(test_history PRIVATE minipaint_core)
+add_test(NAME history COMMAND test_history)
 
 add_executable(test_app tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE minipaint_ui)
@@ -65,6 +69,10 @@ add_test(NAME delete COMMAND test_delete)
 add_executable(test_clipboard tests/test_clipboard.cpp)
 target_link_libraries(test_clipboard PRIVATE minipaint_ui)
 add_test(NAME clipboard COMMAND test_clipboard)
+
+add_executable(test_undo tests/test_undo.cpp)
+target_link_libraries(test_undo PRIVATE minipaint_ui)
+add_test(NAME undo COMMAND test_undo)
 
 add_executable(test_resize tests/test_resize.cpp)
 target_link_libraries(test_resize PRIVATE minipaint_ui)
@@ -109,7 +117,7 @@ else()
 endif()
 
 if(XVFB_RUN AND XDOTOOL AND XWD AND IM_CONVERT)
-    foreach(check startup pencil palette secondary eyedropper line rectangle filled ellipse filled_ellipse select move
+    foreach(check startup pencil undo redo undo_shape undo_resize undo_move palette secondary eyedropper line rectangle filled ellipse filled_ellipse select move
             delete paste cut edge resize open open_new open_refused)
         add_test(NAME smoke_${check}
                  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.sh ${check}

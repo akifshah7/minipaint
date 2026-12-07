@@ -5,7 +5,7 @@ namespace minipaint {
 enum class MouseButton { Left, Middle, Right };
 
 // The keys the program acts on. Other keys never become events.
-enum class Key { Delete, C, V, X };
+enum class Key { Delete, C, V, X, Y, Z };
 
 // Input in our own plain types, so nothing in ui/ needs SDL.
 struct Event {

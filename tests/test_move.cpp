@@ -17,6 +17,7 @@ using minipaint::Palette;
 using minipaint::PixelBuffer;
 using minipaint::SelectionOutline;
 using minipaint::SelectTool;
+using minipaint::Step;
 using minipaint::Tool;
 using minipaint::Toolbox;
 
@@ -550,6 +551,113 @@ static void floating_box_stays_inside_a_window_smaller_than_the_canvas() {
     CHECK(buffer.at(wx(220), wy(190)) == 0xFFFF0000);
 }
 
+// Marks the box from 10,20 to 29,39 on a patterned 100 x 80 canvas and moves
+// it by the given amounts, one drag for each. The first drag is given red for
+// the hole and the later ones blue, which should change nothing.
+static void mark_and_move(SelectTool& select, Canvas& canvas, const int moves[][2], int count) {
+    select.press(canvas, 10, 20, kRed);
+    select.drag(canvas, 29, 39);
+    select.release();
+    for (int i = 0; i < count; ++i) {
+        const int grab_x = select.left() + 5;
+        const int grab_y = select.top() + 5;
+        // Held where it shows on the canvas, in case it hangs over the edge.
+        const int hold_x = grab_x < 0 ? 0 : grab_x;
+        const int hold_y = grab_y < 0 ? 0 : grab_y;
+        select.press(canvas, hold_x, hold_y, i == 0 ? kRed : kBlue);
+        select.drag(canvas, hold_x + moves[i][0], hold_y + moves[i][1]);
+        select.release();
+    }
+}
+
+static void putting_down_records_the_move_as_one_step() {
+    // Far away, a few pixels so that it lands on its own hole, partly off the
+    // canvas, and by several drags.
+    const int far[][2] = {{50, 30}};
+    const int near[][2] = {{3, -2}};
+    const int off[][2] = {{80, 50}};
+    const int several[][2] = {{50, 30}, {-70, -40}, {30, 20}};
+    const struct {
+        const int (*moves)[2];
+        int count;
+    } cases[] = {{far, 1}, {near, 1}, {off, 1}, {several, 3}};
+    for (const auto& moved : cases) {
+        Canvas canvas(100, 80);
+        fill_with_pattern(canvas);
+        const Canvas picture = canvas;
+
+        // The same move put down without a step, to compare with.
+        Canvas plain = picture;
+        SelectTool unrecorded;
+        mark_and_move(unrecorded, plain, moved.moves, moved.count);
+        CHECK(unrecorded.lifted_off_canvas());
+        CHECK(unrecorded.drop(plain));
+
+        SelectTool select;
+        mark_and_move(select, canvas, moved.moves, moved.count);
+        Step step;
+        CHECK(select.drop(canvas, &step));
+        CHECK(!select.active());
+        CHECK(!select.lifted_off_canvas());
+        CHECK(!step.empty());
+        CHECK(same_pixels(canvas, plain));
+        CHECK(plain.get(10, 20) == kRed); // the hole, which the landing leaves this corner of
+
+        for (int round = 0; round < 2; ++round) {
+            step.undo(canvas);
+            CHECK(same_pixels(canvas, picture));
+            step.redo(canvas);
+            CHECK(same_pixels(canvas, plain));
+        }
+    }
+}
+
+static void putting_down_where_it_was_lifted_records_nothing() {
+    Canvas canvas(100, 80);
+    fill_with_pattern(canvas);
+    const Canvas picture = canvas;
+    SelectTool select;
+    const int there_and_back[][2] = {{50, 30}, {-50, -30}};
+    mark_and_move(select, canvas, there_and_back, 2);
+    CHECK(select.floating());
+    CHECK(!same_pixels(canvas, picture)); // the hole
+    Step step;
+    CHECK(select.drop(canvas, &step));
+    CHECK(step.empty());
+    CHECK(same_pixels(canvas, picture));
+}
+
+static void putting_down_a_pasted_block_records_nothing() {
+    Canvas canvas(100, 80);
+    fill_with_pattern(canvas);
+    minipaint::PixelBlock block;
+    block.width = 4;
+    block.height = 3;
+    block.pixels.assign(12, kRed);
+    SelectTool select;
+    CHECK(select.paste(canvas, block));
+    CHECK(select.floating());
+    CHECK(!select.lifted_off_canvas());
+    Step step;
+    CHECK(select.drop(canvas, &step));
+    CHECK(step.empty());
+    CHECK(canvas.get(0, 0) == kRed);
+    CHECK(canvas.get(3, 2) == kRed);
+}
+
+static void dropping_a_box_that_was_not_moved_records_nothing() {
+    Canvas canvas(100, 80);
+    fill_with_pattern(canvas);
+    const Canvas picture = canvas;
+    SelectTool select;
+    mark_and_move(select, canvas, nullptr, 0);
+    Step step;
+    CHECK(select.drop(canvas, &step));
+    CHECK(step.empty());
+    CHECK(same_pixels(canvas, picture));
+    CHECK(!select.drop(canvas, &step)); // nothing left to drop
+}
+
 int main() {
     first_move_lifts_the_pixels_and_leaves_a_hole();
     press_outside_a_floating_box_puts_it_down();
@@ -562,5 +670,9 @@ int main() {
     resizing_the_canvas_puts_the_pixels_down_first();
     box_hanging_over_the_edge_shows_only_on_the_canvas();
     floating_box_stays_inside_a_window_smaller_than_the_canvas();
+    putting_down_records_the_move_as_one_step();
+    putting_down_where_it_was_lifted_records_nothing();
+    putting_down_a_pasted_block_records_nothing();
+    dropping_a_box_that_was_not_moved_records_nothing();
     return check_result();
 }

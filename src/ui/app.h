@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "core/canvas.h"
 #include "core/colour.h"
+#include "core/history.h"
 #include "core/tools.h"
 #include "ui/event.h"
 #include "ui/palette.h"
@@ -71,6 +73,21 @@ public:
     // corner, with the select tool chosen. It is kept until the next copy.
     const PixelBlock& clipboard() const { return clipboard_; }
 
+    // How many steps Ctrl+Z can take back, the latest first, and how many
+    // Ctrl+Y can then bring back, the one undone last first. A pencil stroke
+    // is a step, and so are a drawn line, rectangle or ellipse, a resize of
+    // the canvas, and a move of the selection, from when its pixels are
+    // lifted to when they are put down. A new step brings the redo steps to
+    // zero. Nothing else is a step yet, so any other change to the picture
+    // brings both to zero: a step from before it could be neither taken back
+    // nor done again correctly.
+    //
+    // While moved pixels float, their move is not among these steps yet.
+    // Ctrl+Z then puts them down and takes the move back, and Ctrl+Y does
+    // nothing.
+    std::size_t undo_steps() const { return history_.size(); }
+    std::size_t redo_steps() const { return history_.undone(); }
+
     Canvas& canvas() { return canvas_; }
     const Canvas& canvas() const { return canvas_; }
 
@@ -79,6 +96,7 @@ private:
     void select_tool(Tool tool);
     void pick_colour(int canvas_x, int canvas_y);
     void drag_resize_to(int x, int y);
+    bool drop_selection();
     void paint_shape_preview(PixelBuffer& out, int right, int bottom) const;
     void paint_selection(PixelBuffer& out, int right, int bottom) const;
 
@@ -87,6 +105,7 @@ private:
     enum class Press { None, Tool, Resize };
 
     Canvas canvas_;
+    History history_;
     Pencil pencil_;
     ShapeTool shape_;
     SelectTool select_;

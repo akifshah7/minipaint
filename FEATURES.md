@@ -2,7 +2,7 @@
 
 Everything we plan to build, in the order we plan to build it. The reasons are in `DESIGN.md`.
 
-A box is ticked only when the feature is built and its tests pass. So far: stage 1; stage 2 apart from wheel events and all keys but Delete, C, V and X; from stage 4 the palette strip, the display of the two colours, the eyedropper, the line tool, the rectangle and ellipse tools, outline or filled, and the toolbox; from stage 5 the checksums, the compressor and the PNG writer; from stage 7 resizing by the corner grip; and from stage 8 the decompressor, a PNG reader that so far takes all five kinds of file at 8 bits or fewer, not interlaced, and opening the file named on the command line; and from stage 9 the select tool, and moving, deleting, copying, cutting and pasting the selection. Nothing in the window calls the writer yet. Stage 3 is not started, so nothing can be undone yet.
+A box is ticked only when the feature is built and its tests pass. So far: stage 1; stage 2 apart from wheel events and all keys but Delete, C, V, X, Y and Z; from stage 3 undo and redo, with Ctrl+Z and Ctrl+Y, of pencil strokes, lines, rectangles, ellipses, canvas resizes and moves of the selection, but not yet of a delete, a cut or a paste; from stage 4 the palette strip, the display of the two colours, the eyedropper, the line tool, the rectangle and ellipse tools, outline or filled, and the toolbox; from stage 5 the checksums, the compressor and the PNG writer; from stage 7 resizing by the corner grip, as one undo step; and from stage 8 the decompressor, a PNG reader that so far takes all five kinds of file at 8 bits or fewer, not interlaced, and opening the file named on the command line; and from stage 9 the select tool, and moving, deleting, copying, cutting and pasting the selection. Nothing in the window calls the writer yet.
 
 Gaps that turned up while building are listed under "Found while building" near the end.
 
@@ -20,7 +20,7 @@ No window yet. The picture exists in memory and can be tested.
 ## Stage 2: A window you can draw in
 
 - [x] Our own input events: mouse down / move / up, window resized
-- [x] Our own input events: key down, for Delete, C, V and X, with whether Ctrl is held
+- [x] Our own input events: key down, for Delete, C, V, X, Y and Z, with whether Ctrl is held
 - [ ] Our own input events: wheel, the other keys, and whether Shift is held (nothing uses them yet)
 - [x] App that takes events and paints the whole window into a pixel buffer
 - [x] Canvas shown over a checkerboard, blended by its alpha
@@ -34,10 +34,10 @@ No window yet. The picture exists in memory and can be tested.
 
 Built before the other tools so each of them is undoable from the start.
 
-- [ ] One stroke is one undo step
-- [ ] Undo and redo, many levels
-- [ ] Drawing after an undo discards the redo steps
-- [ ] Steps can record a change of canvas size, ready for stage 7
+- [x] One stroke is one undo step (a pencil stroke, and a drawn line, rectangle or ellipse; each new drawing tool hands over its step the same way)
+- [x] Undo and redo, many levels (Ctrl+Z takes back steps one at a time, the latest first, and Ctrl+Y brings them back in the order they were made; both reach as far as the last change that is not a step yet, which is a delete, a cut or a paste)
+- [x] Drawing after an undo discards the redo steps
+- [x] Steps can record a change of canvas size, ready for stage 7
 
 ## Stage 4: Tools, toolbox and palette
 
@@ -90,7 +90,7 @@ After this stage the program is usable for real drawings.
 - [x] New area filled with the secondary colour
 - [x] Shrinking crops
 - [ ] Grips snap to whole canvas pixels when zoomed in
-- [ ] Resize is one undo step that restores the old size and the cropped pixels (there is no undo yet, so cropped pixels are lost)
+- [x] Resize is one undo step that restores the old size and the cropped pixels
 - [x] Limit of 8192 × 8192 enforced during the drag
 
 ## Stage 8: Opening PNG
@@ -123,7 +123,7 @@ The largest single piece of work. Any PNG, from any program.
 - [ ] Rotate by 90°
 - [ ] A paste larger than the canvas (so far it is pasted whole and cropped when put down; whether the canvas should grow instead is not decided)
 - [ ] Dropping the selection, and selecting the whole picture, from the keyboard (needs more keys passed on)
-- [ ] Every selection action is undoable
+- [ ] Every selection action is undoable (a move is, as one step from when the pixels are lifted to when they are put down; a delete, a cut and a paste are not yet, and forget the steps before them)
 
 ## Found while building
 
@@ -131,28 +131,29 @@ Gaps in what is built so far. Each is closed by the unticked item named with it.
 
 - **No edge grips.** The canvas can only be resized from its corner; the right-edge and bottom-edge grips in `DESIGN.md` are missing. Stage 7, "Right-edge grip and bottom-edge grip".
 - **No scrolling when the canvas is bigger than the window.** The part of the picture that does not fit cannot be seen, and the corner grip ends up outside the window or under the palette strip. Until scrolling exists, the only way back is to make the window bigger. Stage 6, "Scrolling when the canvas is larger than the window" and "The resize grips can be scrolled into view".
-- **Shrinking the canvas loses pixels for good.** There is no undo yet, so what is cropped off cannot be brought back. Stage 7, "Resize is one undo step", which needs stage 3.
-- **A line, rectangle or ellipse cannot be abandoned mid-drag.** Once the button is down on the canvas, letting go always draws the shape. Paint abandons it when the other mouse button is pressed during the drag; here that press is ignored. A move of the selection cannot be abandoned either: once it has been dragged, it stays moved. Stage 4, "Abandoning a line, rectangle or ellipse mid-drag".
+- **A line, rectangle or ellipse cannot be abandoned mid-drag.** Once the button is down on the canvas, letting go always draws the shape. Paint abandons it when the other mouse button is pressed during the drag; here that press is ignored. A move of the selection cannot be abandoned mid-drag either. Once the button is up, Ctrl+Z takes back the shape or the move. Stage 4, "Abandoning a line, rectangle or ellipse mid-drag".
 - **No Shift to constrain a shape.** A line goes at whatever angle the mouse gives, and a square or a circle has to be dragged out by eye. Paint holds them with Shift. Stage 4, "Shift while dragging", which needs the key events of stage 2.
-- **A drawn shape cannot be taken back.** There is no undo yet, and a filled rectangle or ellipse can cover a large part of the picture. Stage 3, "One stroke is one undo step".
 - **The picture cannot be saved from the window.** The PNG writer is built and tested, but no key or button calls it, and the file name from the command line is used only for opening. Stage 5, "File name taken from the command line" and "Ctrl+S saves".
 - **An opened picture larger than the window is cut off.** The canvas takes the picture's size but the window stays 800 × 600, which shows 756 × 552 of it, and a screen can be smaller than the picture however large the window is made. Stage 6, "Scrolling when the canvas is larger than the window".
 - **Some PNG files from other programs are still refused.** The reader takes every kind of PNG at 8 bits or fewer that is not interlaced, which is what most programs write most of the time. 16-bit files and interlaced files are refused with a message that names the kind. So is an RGB or greyscale file that marks one colour as transparent, which would otherwise open with that colour showing. Stage 8, the bit depth, separate transparency and interlacing items.
 - **Saving and opening a very large picture is slow.** `CMakeLists.txt` asks the compiler for no optimisation. The largest canvas, 8192 × 8192, takes about 20 seconds to save and 5 to open; with `-O2` it is about 5 and 1.5. A 640 × 480 picture takes under a tenth of a second either way. Stage 5, "The build is optimised unless asked otherwise".
 - **A detailed picture of few colours saves larger than it needs to.** The writer picks each row's filter by the rule the PNG specification suggests, which suits flat drawings and photographs but not fine detail in few colours: ImageMagick's 640 × 480 logo saves as 67 KB, against 42 KB with no filtering. The file is still correct. Stage 5, "Row filters that never make a file larger".
 - **A selection cannot be flipped or rotated.** It can be moved, deleted, copied, cut and pasted, and that is all. Stage 9, the flip and rotate items.
-- **A move, a delete, a cut or a paste cannot be taken back.** There is no undo yet, so once a moved or pasted selection is put down, what it covers is gone, and so is any part of it left hanging over the canvas's edge. What was in the hole a moved selection left is gone, and what the Delete key or Ctrl+X wipes. Stage 9, "Every selection action is undoable", which needs stage 3.
+- **A delete, a cut or a paste cannot be taken back.** They are not undo steps yet, so what the Delete key or Ctrl+X wipes is gone, and once a pasted selection is put down, what it covers is gone, and so is any part of it left hanging over the canvas's edge. A moved selection that is deleted or cut while it floats is gone too, and its hole stays. Stage 9, "Every selection action is undoable".
 - **A selection can only be dropped with the mouse.** A click on the canvas outside the box, or choosing another tool, drops it. There is no key for that, and none to select the whole picture; a box dragged from corner to corner does that. Stage 9, "Dropping the selection, and selecting the whole picture, from the keyboard".
 - **A copy larger than the canvas loses its overhang.** A copy can be larger than the canvas when the canvas was made smaller after copying. It is pasted whole and hangs over the right and bottom edges, and what hangs over is lost when it is put down. Paint makes the canvas larger instead. Stage 9, "A paste larger than the canvas".
 - **A large selection takes its memory three times.** The canvas, a floating selection and the copy kept for pasting each hold their own pixels: for the whole of the largest canvas, 256 MB each. Nothing limits this yet; it belongs with the memory question of stage 3.
+- **Undo and redo stop at the last delete, cut or paste.** These are not undo steps yet. Taking back a step from before one of them, or bringing back one undone before it, would put old pixels over what it did, so each of them makes the program forget the steps before it, undone ones included: Ctrl+Z and Ctrl+Y then do nothing until something new is drawn, moved or resized. While a pasted block floats, and after it is put down, Ctrl+Z does not take it away. Stage 9, "Every selection action is undoable".
+- **Nothing limits how many steps are kept for undo and redo.** Each step, undone or not, keeps one colour for every pixel it changed or cropped off until something makes the program forget it. That is small for a pencil stroke or an outline, but a filled shape keeps about as much as its part of the canvas takes, a shrink as much as the part it crops off, and a move up to twice what the box takes, for the hole and the landing: 1.2 MB for a filled rectangle over the whole 640 × 480 canvas, 256 MB over the whole of the largest one. Stage 3, in "Decisions needed" below.
+- **Ctrl+Shift+Z undoes instead of redoing.** It is the other usual key for redo, beside Ctrl+Y. Whether Shift is held is not passed on yet, so it arrives as Ctrl+Z and takes back another step. Stage 2, "Our own input events: wheel, the other keys, and whether Shift is held".
 - **A save that fails part-way spoils the file that was there.** The new file is written straight over the old one, so if the disk fills up half-way, a cut-off file is left in its place. The save reports the failure, and the picture is still in the program. Stage 5, "A save that fails leaves the file that was there as it was".
 
 ## Decisions needed before a stage can start
 
 These are the open questions from `DESIGN.md`, placed at the stage that needs the answer.
 
-- Stage 3: how undo stores its steps, and whether levels or memory are limited
-- Stage 4: the keyboard shortcuts (Delete, Ctrl+C, Ctrl+X and Ctrl+V are settled; the keys for the tools are not)
+- Stage 3: how undo stores its steps, and whether levels or memory are limited (for now a step is stored as the pixels it changed, in runs along a row, with the colour each had before, or for a resize as the two sizes, the fill colour and the cropped pixels; nothing is limited; this is provisional)
+- Stage 4: the keyboard shortcuts (Delete, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z and Ctrl+Y are settled; the keys for the tools are not)
 - Stage 4: how a shape is abandoned mid-drag: the other mouse button, as in Paint, or Escape, which needs key events
 - Stage 5: what happens when the window is closed with unsaved changes, given there are no dialogs
 - Stage 5: where a save that failed is reported, given there are no dialogs (the writer hands back the reason as text)

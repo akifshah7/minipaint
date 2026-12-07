@@ -2,11 +2,22 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 
 namespace minipaint {
 
 App::App(int window_width, int window_height)
     : window_width_(std::max(window_width, 1)), window_height_(std::max(window_height, 1)) {}
+
+// Drops the selection. Putting down pixels that were lifted off the canvas
+// ends a move, which is one undo step however often they were dragged.
+// Returns true when there was a selection to drop.
+bool App::drop_selection() {
+    Step moved;
+    const bool dropped = select_.drop(canvas_, &moved);
+    history_.add(std::move(moved));
+    return dropped;
+}
 
 void App::select_tool(Tool tool) {
     if (tool == tool_) {
@@ -15,7 +26,7 @@ void App::select_tool(Tool tool) {
     if (tool == Tool::Eyedropper) {
         tool_before_eyedropper_ = tool_;
     }
-    select_.drop(canvas_);
+    drop_selection();
     tool_ = tool;
     needs_repaint_ = true;
 }
@@ -129,6 +140,10 @@ void App::handle(const Event& event) {
             needs_repaint_ = true;
             break;
         case Tool::Select:
+            // A press outside the selection drops it and starts a new box.
+            if (!select_.contains(canvas_x, canvas_y) && drop_selection()) {
+                needs_repaint_ = true;
+            }
             if (select_.press(canvas_, canvas_x, canvas_y, secondary_)) {
                 needs_repaint_ = true;
             }
@@ -172,9 +187,12 @@ void App::handle(const Event& event) {
         }
         if (press_ == Press::Resize) {
             drag_resize_to(event.x, event.y);
-            // New area takes the secondary colour; what no longer fits is cropped off.
-            select_.drop(canvas_);
-            canvas_.resize(resize_width_, resize_height_, secondary_);
+            // New area takes the secondary colour; what no longer fits is cropped
+            // off, and kept in the step so that undo can put it back.
+            drop_selection();
+            Step resize;
+            resize.resize(canvas_, resize_width_, resize_height_, secondary_);
+            history_.add(std::move(resize));
             needs_repaint_ = true;
             press_ = Press::None;
             break;
@@ -182,7 +200,7 @@ void App::handle(const Event& event) {
         switch (tool_) {
         case Tool::Pencil:
             pencil_.drag(canvas_, canvas_x, canvas_y);
-            pencil_.release();
+            history_.add(pencil_.release());
             needs_repaint_ = true;
             break;
         case Tool::Eyedropper:
@@ -193,7 +211,7 @@ void App::handle(const Event& event) {
         case Tool::Rectangle:
         case Tool::Ellipse:
             shape_.drag(canvas_x, canvas_y);
-            shape_.release(canvas_);
+            history_.add(shape_.release(canvas_));
             needs_repaint_ = true;
             break;
         case Tool::Select:
@@ -213,6 +231,7 @@ void App::handle(const Event& event) {
         switch (event.key) {
         case Key::Delete:
             if (select_.wipe(canvas_, secondary_)) {
+                history_.clear();
                 needs_repaint_ = true;
             }
             break;
@@ -225,6 +244,7 @@ void App::handle(const Event& event) {
             // Cut is a copy and then a delete.
             if (event.ctrl && select_.copy(canvas_, clipboard_)) {
                 select_.wipe(canvas_, secondary_);
+                history_.clear();
                 needs_repaint_ = true;
             }
             break;
@@ -233,9 +253,41 @@ void App::handle(const Event& event) {
             if (event.ctrl && !clipboard_.empty()) {
                 select_tool(Tool::Select);
                 select_.paste(canvas_, clipboard_);
+                history_.clear();
                 needs_repaint_ = true;
             }
             break;
+        case Key::Z:
+        case Key::Y: {
+            if (!event.ctrl) {
+                break;
+            }
+            if (select_.floating()) {
+                // The move in progress is the latest change, so nothing can be
+                // redone, and undo takes the whole move back: the pixels are
+                // put down, which makes the move a step, and that step is
+                // undone. A pasted block is not a step: it stays.
+                if (event.key == Key::Z && select_.lifted_off_canvas()) {
+                    const std::size_t steps = history_.size();
+                    drop_selection();
+                    if (history_.size() > steps) {
+                        history_.undo(canvas_);
+                    }
+                    needs_repaint_ = true;
+                }
+                break;
+            }
+            const int width = canvas_.width();
+            const int height = canvas_.height();
+            if (event.key == Key::Z ? history_.undo(canvas_) : history_.redo(canvas_)) {
+                // A selection does not outlast a change of canvas size, this way or by the handle.
+                if (canvas_.width() != width || canvas_.height() != height) {
+                    drop_selection();
+                }
+                needs_repaint_ = true;
+            }
+            break;
+        }
         }
         break;
     }
