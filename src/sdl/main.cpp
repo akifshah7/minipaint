@@ -1,7 +1,11 @@
 #include <SDL.h>
 
 #include <cstdio>
+#include <filesystem>
+#include <string>
+#include <system_error>
 
+#include "core/png.h"
 #include "ui/app.h"
 
 namespace {
@@ -46,12 +50,33 @@ int fail(const char* what) {
 
 }  // namespace
 
-int main(int, char**) {
+int main(int argc, char** argv) {
+    if (argc > 2) {
+        std::fprintf(stderr, "usage: minipaint [file.png]\n");
+        return 2;
+    }
+
+    // The picture comes from the file named on the command line. A file that
+    // does not exist yet is a new picture. One that is there and cannot be
+    // read stops the program before any window opens: a blank canvas in its
+    // place could be saved over the file that could not be read.
+    minipaint::App app;
+    if (argc == 2) {
+        const std::string path = argv[1];
+        std::error_code cannot_tell;
+        if (std::filesystem::exists(path, cannot_tell) || cannot_tell) {
+            std::string error;
+            if (!minipaint::load_png(path, app.canvas(), error)) {
+                std::fprintf(stderr, "minipaint: %s\n", error.c_str());
+                return 1;
+            }
+        }
+    }
+
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         return fail("cannot start SDL");
     }
 
-    minipaint::App app;
     SDL_Window* window = SDL_CreateWindow("minipaint", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                           app.window_width(), app.window_height(), SDL_WINDOW_RESIZABLE);
     if (window == nullptr) {

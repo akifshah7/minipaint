@@ -7,7 +7,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_compile_options(-Wall -Wextra)
 
 # core and ui are never given SDL: the tests link only these two.
-add_library(minipaint_core STATIC src/core/canvas.cpp src/core/draw.cpp src/core/tools.cpp)
+add_library(minipaint_core STATIC src/core/canvas.cpp src/core/checksum.cpp src/core/deflate.cpp src/core/draw.cpp
+            src/core/inflate.cpp src/core/png.cpp src/core/tools.cpp)
 target_include_directories(minipaint_core PUBLIC src)
 
 add_library(minipaint_ui STATIC src/ui/app.cpp src/ui/palette.cpp src/ui/pixels.cpp src/ui/resize.cpp
@@ -57,12 +58,43 @@ add_executable(test_palette tests/test_palette.cpp)
 target_link_libraries(test_palette PRIVATE minipaint_ui)
 add_test(NAME palette COMMAND test_palette)
 
+add_executable(test_checksum tests/test_checksum.cpp)
+target_link_libraries(test_checksum PRIVATE minipaint_core)
+add_test(NAME checksum COMMAND test_checksum)
+
+add_executable(test_deflate tests/test_deflate.cpp)
+target_link_libraries(test_deflate PRIVATE minipaint_core)
+add_test(NAME deflate COMMAND test_deflate)
+
+add_executable(test_inflate tests/test_inflate.cpp)
+target_link_libraries(test_inflate PRIVATE minipaint_core)
+add_test(NAME inflate COMMAND test_inflate)
+
+add_executable(test_png tests/test_png.cpp)
+target_link_libraries(test_png PRIVATE minipaint_core)
+add_test(NAME png COMMAND test_png ${CMAKE_CURRENT_BINARY_DIR}/png_files)
+
+add_executable(test_png_read tests/test_png_read.cpp)
+target_link_libraries(test_png_read PRIVATE minipaint_core)
+add_test(NAME png_read COMMAND test_png_read ${CMAKE_CURRENT_BINARY_DIR}/png_read_files)
+
 find_program(XVFB_RUN xvfb-run)
 find_program(XDOTOOL xdotool)
 find_program(XWD xwd)
 find_program(IM_CONVERT convert)
+
+# Has ImageMagick open the PNG files we write.
+add_executable(test_png_convert tests/test_png_convert.cpp)
+target_link_libraries(test_png_convert PRIVATE minipaint_core)
+if(IM_CONVERT)
+    add_test(NAME png_convert COMMAND test_png_convert ${IM_CONVERT} ${CMAKE_CURRENT_BINARY_DIR}/png_convert)
+else()
+    message(STATUS "convert not found: the png_convert test is skipped")
+endif()
+
 if(XVFB_RUN AND XDOTOOL AND XWD AND IM_CONVERT)
-    foreach(check startup pencil palette secondary eyedropper line rectangle filled ellipse filled_ellipse edge resize)
+    foreach(check startup pencil palette secondary eyedropper line rectangle filled ellipse filled_ellipse edge resize
+            open open_new open_refused)
         add_test(NAME smoke_${check}
                  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.sh ${check}
                          $<TARGET_FILE:minipaint> ${CMAKE_CURRENT_BINARY_DIR}/smoke_${check})

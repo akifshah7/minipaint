@@ -65,13 +65,16 @@ One rule keeps this from spreading into every tool: **tools replace pixels, they
 - Interlaced files.
 - Row filters and checksums.
 
-**Saving:** one format only, always with alpha.
+**A file that cannot be opened:** the program prints the reason and quits, before any window opens. It does not start on a blank canvas in the file's place: a save would then write over the file that could not be read. A name with no file behind it yet is a new picture and starts on a blank canvas.
+
+**Saving:** one format only, always with alpha: red, green, blue and alpha at 8 bits each, not interlaced. Every pixel is written exactly as it is on the canvas.
 
 **Not handled:**
 
 - Animated PNGs: the still image is shown and the frames are ignored.
 - Colour profiles and gamma: pixels are shown as stored.
 - 16-bit depth: reduced to 8 on load.
+- Pictures larger than the largest canvas: refused, not cropped.
 
 **Checking:** ImageMagick's `convert` on this machine reads and writes every PNG variant. Tests generate files in each format with it, compare our decoded pixels against its output, and confirm it opens what we save.
 
@@ -89,6 +92,7 @@ src/
     history      undo and redo
     document     canvas + history + selection + the two colours
     png, inflate, deflate
+    checksum     the two checksums a PNG file carries
   ui/      the window's contents: still no SDL
     event        our own input event types
     pixels       the window pixel buffer, filling it, the checkerboard blend

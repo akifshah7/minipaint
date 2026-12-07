@@ -1,5 +1,92 @@
 # Changelog
 
+## 2026-12-07: PNG files
+
+Later the same day as the shape tools below. The program can now read and write PNG files, with the compression, the decompression and both checksums written by hand: no image library and no zlib. `minipaint picture.png` starts with that picture on the canvas. Saving is only half there: the writer is built and tested, but no key or button calls it yet, so a picture cannot be saved from the window.
+
+### Added
+
+- **PNG writer.** `src/core/png` turns a canvas into the bytes of a PNG file, `encode_png`, and writes them to a file, `save_png`. Every pixel is written exactly as it is on the canvas, alpha included. Before compression each row is put through all five PNG row filters, and the one that leaves the smallest numbers is kept.
+- **Compressor.** `src/core/deflate` makes the zlib stream that holds a PNG's pixels. It looks back up to 32,768 bytes for repeats, and writes each block in whichever of the three deflate block types comes out smallest: Huffman codes made for that block, the fixed codes, or the bytes as they are. It takes its input a piece at a time and its memory use is fixed, so saving the largest canvas needs little more memory than the canvas itself.
+- **Checksums.** `src/core/checksum` has CRC-32, which closes every PNG chunk, and Adler-32, which closes the compressed data.
+- **PNG reader.** `src/core/png` has `decode_png`, which turns the bytes of a file into a picture, and `load_png`, which reads the file. The canvas takes the file's size and pixels. When a file is refused, the canvas is left exactly as it was and the reason comes back as text.
+- **The kinds of file it reads.** All five kinds of PNG at 8 bits or fewer, not interlaced, from whichever program wrote them:
+  - red, green and blue at 8 bits, with alpha, which is what we write, and without, which is what most photographs are;
+  - palette pictures at 1, 2, 4 or 8 bits a pixel, with the alphas of the palette's colours if the file gives them;
+  - greyscale at 1, 2, 4 or 8 bits, and at 8 bits with alpha. A shade becomes a colour whose red, green and blue are alike: the 2-bit shades are 0, 85, 170 and 255.
+
+  All twenty-one pictures in `screenshots/` open, seventeen of them palette files and four greyscale, each with exactly the pixels ImageMagick's `convert` finds in it. 16-bit files and interlaced files are refused with a message that names the kind.
+- **Decompressor.** `src/core/inflate` reads a zlib stream from any compressor: all three deflate block types, and the Adler-32 at the end. It takes the stream in the pieces a PNG file holds it in and hands the bytes on a batch at a time, so its memory use is fixed.
+- **File checks.** The signature, the CRC of every chunk, the header's values, the order of the chunks, the palette, the compressed data and its checksum, the filter of every row, and the amount of pixel data against the picture's size. A file that fails any of them is refused as damaged or cut off, with which.
+- **Transparency on load.** Pixels with no alpha at all become one value, transparent black, whatever colour the file gave them, as `DESIGN.md` asks. Any other alpha keeps its colour exactly.
+- **Opening the file named on the command line.** `minipaint picture.png` starts with that picture: the canvas takes its size and pixels, see-through parts show over the checkerboard, and it can be drawn on like any other.
+- **A file that cannot be opened stops the program.** It prints the reader's reason, for example "minipaint: cannot open notes.png: not a PNG file", and quits with status 1 before any window opens. It does not start on a blank canvas.
+- **Tests.** Six new test programs and three new smoke checks. All thirty tests run with `ctest --test-dir build`.
+  - `checksum` compares both checksums with published values and with slow versions written straight from their definitions.
+  - `deflate` checks short inputs against bit patterns worked out by hand from the format's specification, bytes that do not compress being stored as they are, how much repetitive input shrinks, and that cutting the input into pieces changes nothing.
+  - `inflate` decompresses streams put together bit by bit from the specification, streams made by zlib, and what our own compressor writes for inputs of every length from 0 to 600 bytes and of every sort up to a megabyte. It cuts three short streams off at every length and changes every bit of them in turn: each is refused, or still gives the right bytes. Streams that break the format in eighteen particular ways are refused, and so are 30,000 streams of garbage.
+  - `png` checks the written file's structure and the CRC of every chunk, a one-pixel picture byte for byte, which filters simple pictures get, and writing to disk, including a file that cannot be written.
+  - `png_read` reads back what the writer writes, and files of each kind put together by hand: rows of every depth worked out by hand, every size from 1 × 1 to 12 × 12 or every width from 1 to 20, the longest sides, two rows worked out with each of the five filters for each size of pixel, palettes of one colour and of 256, alphas, pixel data cut into two chunks at every place, chunks that have to be skipped, and an animated file. It checks that a file of each kind cut off at any length, or with any one bit changed, is refused; that 16-bit and interlaced files are refused by name; and that headers that make no sense, pictures too large, chunks out of place, each thing that can be wrong with a palette and wrong pixel data are each refused for the right reason.
+  - `png_convert` saves 100 pictures and has ImageMagick's `convert` read each one back: it must open the file without complaint, report 8-bit RGBA of the right size, and give back exactly the canvas's pixels; our own reader must give them back too. The other way, it reads 85 files written by `convert` and must find in each what `convert` itself finds: 19 with alpha, 14 without, 23 palette files and 29 greyscale, at every depth up to 8 bits, at several of zlib's compression settings, with and without filtered rows, and the kinds `convert` picks when left to choose. Nine more files from `convert`, 16-bit, interlaced or with one colour marked as transparent, must be refused by name.
+  - The smoke check `open` starts the program with a 300 × 200 picture that has opaque, see-through and half see-through parts, looks at the window for each of them and for where the canvas ends, and draws a line across the picture. `open_new` starts it with the name of a file that does not exist. `open_refused` starts it, with no screen to open a window on, with a text file, an empty file, a cut-off PNG, a 16-bit PNG and two file names, and expects each exact message and exit status.
+
+### Decided
+
+Writing:
+
+- The one format is red, green, blue and alpha at 8 bits each, not interlaced, with only the three chunks a PNG must have: header, pixels, end. The pixels go into a single chunk, however large the canvas. Nothing is written about gamma or colour profiles, in line with "pixels are shown as stored".
+- Fully transparent pixels are written with whatever colour they have on the canvas. `DESIGN.md` gives them all one value when a file is opened, not when it is saved.
+- Saving writes the new file straight over the old one. When it fails, `save_png` returns false with the reason as text, for example "cannot write drawing.png: Permission denied".
+- The compressor works about as hard as zlib does at its usual setting. Given the same filtered rows of nine sample pictures, its output was never larger than zlib's and up to 8% smaller.
+
+Reading:
+
+- A picture larger than the largest canvas, 8192 × 8192, is refused, not cropped.
+- A refused file changes nothing: the picture is built to one side and takes the canvas's place only when the whole file has been read and checked.
+- A wrong CRC refuses the file whichever chunk it is in, also one that would have been skipped.
+- Chunks the reader has no use for are skipped: gamma, text, dates, the frames of an animation, and a palette that comes with a picture of another kind. A chunk it does not know and that is marked as one a reader must understand refuses the file.
+- Three things are let through that a stricter reader would refuse, because the picture is all there: bytes after the end of the file's last chunk, pixel data beyond the last row, and bytes after the end of the compressed data. So is a palette with more colours than the depth can number, as `convert` reads it.
+- The pixel chunks must be side by side, as the format says. A file with another chunk between them is refused.
+- In a block with its own codes, a distance code that has one code of one bit, or none, is accepted, as zlib accepts it; some compressors write that. Any other code that leaves bit patterns unused is refused.
+- A palette file is refused as damaged if it has no palette before its pixels, two palettes, a palette of no colours, of more than 256, or of a length that is not whole colours, or if a pixel has the number of a colour the palette does not have. `convert` reports an error for that last one too.
+- A palette's alphas are refused as damaged if they come before the palette or after the pixels, come twice, or are more than the palette has colours. `convert` only warns about these and opens the picture with every colour opaque; here the file is refused, because what should be seen through is not known.
+- An RGB or greyscale file without alpha may mark one colour as transparent, in a chunk of its own. Reading that is a separate item in stage 8, so such a file is refused by name for now: opened as it stands it would show that colour where it should show nothing.
+- The message for the kinds still refused reads, for example, "the picture is 16-bit RGBA, and so far only pictures of 8 bits or fewer that are not interlaced can be opened".
+
+The program:
+
+- A refused file quits with the message; it does not start blank, because a save would then write over the file that could not be read. This settles two questions that were open: what happens, and where the reason is shown.
+- A name with no file behind it yet starts on the blank white canvas, without a message, as stage 5 plans it: with no file dialogs, that is how a new picture will get its name. Nothing is written to that name yet.
+- More than one file name is an error: "usage: minipaint [file.png]", status 2.
+- The file is read before SDL is started, so a refused file needs no screen and no window flashes up.
+
+### Changed
+
+- `DESIGN.md`: the saved format spelled out; what happens to a file that cannot be opened and to a picture larger than the largest canvas; `checksum` added to the code layout.
+- `FEATURES.md`: in stage 5 the checksums, the compressor, the PNG writer and the `convert` check are ticked. In stage 8 everything is ticked except 16-bit files, interlaced files, single-colour transparency and the `convert` check in every format, each with a note of how far it is. Three new unticked items in stage 5 and one new ticked item in stage 8 come from the gaps below, which are listed under "Found while building" with the decisions still needed.
+- `README.md`: how to start the program with a picture, and that it cannot be saved yet.
+
+### Measured
+
+- A new 640 × 480 canvas saves as 2,241 bytes, and one with a few shapes on it as about 13,000.
+- Saving a 640 × 480 picture takes 60 to 90 ms and reading one about 20 ms. The largest canvas, 8192 × 8192, takes about 20 seconds to save and 5 to read. These are with the build as `CMakeLists.txt` sets it up, which asks the compiler for no optimisation; with `-O2` they come to 15 to 25 ms, 7 ms, 5 seconds and 1.5 seconds.
+- While a file is being read there are two canvases in memory, the old and the new. For the largest canvas that is twice 256 MB.
+
+### Found, not done yet
+
+All but the last three are also in `FEATURES.md`, under "Found while building" or as notes on unticked items.
+
+- The picture cannot be saved from the window. Ctrl+S is the next item of stage 5 and needs the key events of stage 2; the file name from the command line is used only for opening so far.
+- A save that fails part-way, on a full disk for example, leaves a cut-off file where the old one was. Writing the new file beside the old one and swapping them at the end would avoid that.
+- With no dialogs there is nowhere yet to show the reason a save failed.
+- 16-bit files and interlaced files of every kind are refused, and so is an RGB or greyscale file that marks one colour as transparent.
+- An opened picture larger than 756 × 552 does not fit in the window, which stays 800 × 600. Making the window bigger shows more of it; scrolling is stage 6.
+- The build is not optimised, which makes saving and opening about four times slower than they could be. Nothing else in the program is slow enough for this to have mattered before.
+- The row filters are chosen by the rule the PNG specification suggests, which suits flat drawings and photographs. A picture with few colours and a lot of fine detail can come out up to 60% larger than it would with no filtering at all: ImageMagick's 640 × 480 logo saves as 67 KB, against 42 KB unfiltered. `convert` writes 73 KB for the same picture in the same format.
+- A mistyped file name starts a blank canvas without a word, since a name with no file behind it is a new picture.
+- The window's title does not show which file is open.
+- `png_convert`, the only check against another program, is skipped on a machine without ImageMagick. The other test programs do not need it.
+
 ## 2026-12-07: shape tools
 
 Later the same day as the first build below. The toolbox went from two tools to five: a straight line, a rectangle and an ellipse joined the pencil and the eyedropper. Each shows what it will draw while it is being dragged, and the rectangle and the ellipse can be an outline or filled. Nothing can be undone, saved or opened yet.

@@ -23,6 +23,12 @@
 #               to outlines when the outline style is chosen again
 #   edge        a drag from the middle of the canvas into the grey beside it is cut off at the canvas edge
 #   resize      dragging the corner handle makes the canvas 700x520, and the new area can be drawn on
+#   open        started with the name of a PNG file, the window shows that picture on a canvas of
+#               its size, see-through parts over the checkerboard, and it can be drawn on
+#   open_new    started with the name of a file that does not exist, the window shows a blank
+#               white canvas, and the file is not made
+#   open_refused  started with a file that cannot be read as a picture, the program prints why
+#               and quits without opening a window
 set -eu
 
 if [ "${1:-}" != "--on-screen" ]; then
@@ -63,7 +69,62 @@ filled_style_face="6 205"
 # A spot on the frame of the first style button: toolbox grey when the style buttons are away.
 style_frame="4 171"
 
-"$bin" &
+# What minipaint is started with: nothing, or the name of a picture.
+case "$check" in
+open)
+    # 300x200: the left half red with a blue block in it, the right half see-through
+    # with a block of half see-through green in it.
+    convert -size 300x200 xc:none +antialias -fill '#FF0000' -draw 'rectangle 0,0 149,199' \
+        -fill '#0000FF' -draw 'rectangle 40,40 99,99' -fill '#00800080' -draw 'rectangle 200,100 249,149' \
+        -depth 8 "PNG32:$work/picture.png"
+    set -- "$work/picture.png"
+    ;;
+open_new)
+    set -- "$work/new.png"
+    ;;
+open_refused)
+    # refused <status> <message> <arguments>: started with those arguments, minipaint quits by
+    # itself with that status, having printed that message and nothing else. It is given no
+    # screen, so had it gone on to open a window, the message would be about that.
+    refused() {
+        expected_status=$1
+        expected_message=$2
+        shift 2
+        status=0
+        env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=x11 timeout 10 "$bin" "$@" > "$work/said.txt" 2>&1 || status=$?
+        if [ "$status" -ne "$expected_status" ] || [ "$(cat "$work/said.txt")" != "$expected_message" ]; then
+            echo "smoke: minipaint $* exited with status $status and said:" >&2
+            cat "$work/said.txt" >&2
+            echo "smoke: expected status $expected_status and: $expected_message" >&2
+            exit 1
+        fi
+    }
+    echo "not a picture at all" > "$work/notes.png"
+    refused 1 "minipaint: cannot open $work/notes.png: not a PNG file" "$work/notes.png"
+    : > "$work/empty.png"
+    refused 1 "minipaint: cannot open $work/empty.png: not a PNG file" "$work/empty.png"
+    convert rose: "PNG32:$work/whole.png"
+    head -c 2000 "$work/whole.png" > "$work/cut.png"
+    refused 1 "minipaint: cannot open $work/cut.png: the file is cut off" "$work/cut.png"
+    convert rose: "PNG64:$work/deep.png"
+    refused 1 "minipaint: cannot open $work/deep.png: the picture is 16-bit RGBA, and so far only pictures of 8 bits or fewer that are not interlaced can be opened" "$work/deep.png"
+    refused 2 "usage: minipaint [file.png]" "$work/whole.png" "$work/whole.png"
+
+    # With a file it can read, the same start gets as far as asking for a window.
+    status=0
+    env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=x11 timeout 10 "$bin" "$work/whole.png" > "$work/said.txt" 2>&1 || status=$?
+    if [ "$status" -ne 1 ] || ! grep -q '^minipaint: cannot start SDL: ' "$work/said.txt"; then
+        echo "smoke: with no screen, minipaint did not stop at opening its window for a file it can read" >&2
+        exit 1
+    fi
+    exit 0
+    ;;
+*)
+    set --
+    ;;
+esac
+
+"$bin" "$@" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 
@@ -209,6 +270,41 @@ startup_looks_right() {
     colours_are '#000000' '#FFFFFF' || return 1
     pencil_is_selected || return 1
     [ "$(pixel $style_frame)" = "#C0C0C0" ] || return 1 # no style buttons for the pencil
+}
+
+# The picture the open check starts with is on a 300x200 canvas, shown as it is in the file.
+opened_looks_right() {
+    frame_looks_right || return 1
+    [ "$(canvas_pixel 0 0)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixel 149 199)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixel 40 40)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 99 99)" = "#0000FF" ] || return 1
+    [ "$(region_pixels "150x200+$canvas_left+$canvas_top" '#FF0000')" = "26400" ] || return 1
+    [ "$(region_pixels "150x200+$canvas_left+$canvas_top" '#0000FF')" = "3600" ] || return 1
+    # See-through: the checkerboard, in squares of 8, shows.
+    [ "$(canvas_pixel 152 0)" = "#C0C0C0" ] || return 1
+    [ "$(canvas_pixel 160 0)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 299 199)" = "#C0C0C0" ] || return 1
+    # Half see-through green over the dark squares and over the light ones.
+    [ "$(canvas_pixel 200 100)" = "#60A060" ] || return 1
+    [ "$(canvas_pixel 208 100)" = "#7FBF7F" ] || return 1
+    # The canvas ends where the picture does, with the resize handle at its corner.
+    [ "$(canvas_pixel 300 199)" = "#808080" ] || return 1
+    [ "$(canvas_pixel 299 200)" = "#808080" ] || return 1
+    [ "$(canvas_pixel 300 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 303 203)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 308 208)" = "#808080" ] || return 1
+    colours_are '#000000' '#FFFFFF' || return 1
+    pencil_is_selected || return 1
+}
+
+# A drag from canvas 20,180 to 280,180 left a black line across both halves of that picture.
+opened_and_drawn_looks_right() {
+    frame_looks_right || return 1
+    [ "$(region_pixels "300x1+$canvas_left+$((180 + canvas_top))" '#000000')" = "261" ] || return 1
+    [ "$(canvas_pixel 19 180)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixel 152 179)" = "#C0C0C0" ] || return 1
+    [ "$(canvas_pixel 40 40)" = "#0000FF" ] || return 1
 }
 
 # A drag from canvas 50,50 to 350,350 left an unbroken diagonal in the given colour and nothing else.
@@ -528,10 +624,24 @@ wait_until() {
     done
 }
 
-wait_until startup_looks_right "the window does not show a blank 640x480 white canvas with toolbox and palette"
+if [ "$check" = open ]; then
+    wait_until opened_looks_right "the window does not show the picture it was started with on a 300x200 canvas"
+else
+    wait_until startup_looks_right "the window does not show a blank 640x480 white canvas with toolbox and palette"
+fi
 
 case "$check" in
 startup) ;;
+open)
+    drag 1 20 180 280 180
+    wait_until opened_and_drawn_looks_right "the opened picture could not be drawn on"
+    ;;
+open_new)
+    if [ -e "$work/new.png" ]; then
+        echo "smoke: starting with the name of a file that does not exist made the file" >&2
+        exit 1
+    fi
+    ;;
 pencil)
     drag 1 50 50 350 350
     wait_until pencil_looks_right "a fast left-button drag did not leave an unbroken black diagonal"
