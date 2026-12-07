@@ -148,29 +148,130 @@ void Step::redo(Canvas& canvas) {
     }
 }
 
-void History::add(Step step) {
-    if (!step.empty()) {
-        steps_.push_back(std::move(step));
-        undone_.clear();
+void History::add(Entry entry) {
+    steps_.push_back(std::move(entry));
+    undone_.clear();
+}
+
+void History::add(int layer, Step step) {
+    if (step.empty()) {
+        return;
+    }
+    Entry entry{Entry::Kind::Pixels, layer, {}};
+    entry.steps.push_back(std::move(step));
+    add(std::move(entry));
+}
+
+void History::resize(Layers& layers, int width, int height, Colour fill) {
+    Entry entry{Entry::Kind::Size, 0, {}};
+    entry.steps.resize(static_cast<std::size_t>(layers.count()));
+    for (int index = 0; index < layers.count(); ++index) {
+        entry.steps[static_cast<std::size_t>(index)].resize(layers.layer(index), width, height,
+                                                            index == 0 ? fill : kTransparent);
+    }
+    if (!entry.steps.front().empty()) {
+        add(std::move(entry));
     }
 }
 
-bool History::undo(Canvas& canvas) {
+void History::add_layer(Layers& layers) {
+    const int active_before = layers.active_index();
+    layers.add();
+    add(Entry{Entry::Kind::NewLayer, active_before, {}});
+}
+
+bool History::delete_layer(Layers& layers) {
+    if (layers.count() < 2) {
+        return false;
+    }
+    Entry entry{Entry::Kind::DeletedLayer, layers.active_index(), {}};
+    entry.deleted = layers.remove(entry.layer);
+    entry.active_after = layers.active_index();
+    add(std::move(entry));
+    return true;
+}
+
+bool History::move_layer(Layers& layers, int direction) {
+    const int from = layers.active_index();
+    const int to = from + direction;
+    if ((direction != 1 && direction != -1) || to < 0 || to >= layers.count()) {
+        return false;
+    }
+    const int lower = std::min(from, to);
+    layers.swap_with_above(lower);
+    add(Entry{Entry::Kind::MovedLayer, lower, {}});
+    return true;
+}
+
+bool History::undo(Layers& layers) {
     if (steps_.empty()) {
         return false;
     }
-    steps_.back().undo(canvas);
-    undone_.push_back(std::move(steps_.back()));
+    Entry& entry = steps_.back();
+    switch (entry.kind) {
+    case Entry::Kind::Pixels:
+        entry.steps.front().undo(layers.layer(entry.layer));
+        break;
+    case Entry::Kind::Size:
+        for (int index = 0; index < layers.count(); ++index) {
+            entry.steps[static_cast<std::size_t>(index)].undo(layers.layer(index));
+        }
+        break;
+    case Entry::Kind::NewLayer: {
+        // Everything drawn on it came later and has been undone already, so
+        // the layer is as empty as when it was added.
+        const bool was_active = layers.active_index() == layers.count() - 1;
+        layers.remove_top();
+        if (was_active) {
+            layers.set_active(entry.layer);
+        }
+        break;
+    }
+    case Entry::Kind::DeletedLayer: {
+        const bool still_active = layers.active_index() == entry.active_after;
+        layers.insert(entry.layer, std::move(*entry.deleted));
+        entry.deleted.reset();
+        if (still_active) {
+            layers.set_active(entry.layer);
+        }
+        break;
+    }
+    case Entry::Kind::MovedLayer:
+        // Changing the two places again puts both layers back.
+        layers.swap_with_above(entry.layer);
+        break;
+    }
+    undone_.push_back(std::move(entry));
     steps_.pop_back();
     return true;
 }
 
-bool History::redo(Canvas& canvas) {
+bool History::redo(Layers& layers) {
     if (undone_.empty()) {
         return false;
     }
-    undone_.back().redo(canvas);
-    steps_.push_back(std::move(undone_.back()));
+    Entry& entry = undone_.back();
+    switch (entry.kind) {
+    case Entry::Kind::Pixels:
+        entry.steps.front().redo(layers.layer(entry.layer));
+        break;
+    case Entry::Kind::Size:
+        for (int index = 0; index < layers.count(); ++index) {
+            entry.steps[static_cast<std::size_t>(index)].redo(layers.layer(index));
+        }
+        break;
+    case Entry::Kind::NewLayer:
+        layers.add();
+        break;
+    case Entry::Kind::DeletedLayer:
+        entry.deleted = layers.remove(entry.layer);
+        entry.active_after = layers.active_index();
+        break;
+    case Entry::Kind::MovedLayer:
+        layers.swap_with_above(entry.layer);
+        break;
+    }
+    steps_.push_back(std::move(entry));
     undone_.pop_back();
     return true;
 }

@@ -36,6 +36,21 @@
 #   fill        with the bucket, a click inside a rectangle outline fills just the inside with
 #               the primary colour, a right click outside it fills all around it with the
 #               secondary colour, and Ctrl+Z takes back one fill at a time
+#   layer       a click on the layer button puts a see-through layer on top, shown by a second
+#               mark under the button; a block drawn on it covers the picture and, moved away,
+#               leaves the picture whole; Ctrl+Z takes back the move, the block and the layer
+#   layer_pick  a click on the bottom layer's mark makes it the layer drawn on: a block drawn then
+#               goes under what is on the top layer; a click on the top mark goes back, and
+#               Ctrl+Z still takes back the block on the bottom layer
+#   layer_delete  a click on the delete button takes away the layer drawn on with what is on it,
+#               and Ctrl+Z brings it back; the bottom layer can be deleted too, which leaves
+#               the layer above it over the checkerboard; the button is dim with one layer
+#   layer_hide  a right click on a layer's mark hides the layer and gives the mark a dashed frame,
+#               and another shows it again; nothing is drawn on a hidden layer; with the
+#               bottom layer hidden the top one shows over the checkerboard
+#   layer_move  a click on the down button puts the layer drawn on under the one below it, where
+#               that one covers it, and a click on the up button puts it back on top; Ctrl+Z
+#               and Ctrl+Y take a move back and do it again; the arrows are dim at the ends
 #   select      with the select tool, a held drag shows only a dashed outline around the box to
 #               where the mouse is now; letting go keeps it, a click or another tool drops it,
 #               and the picture is never changed
@@ -73,6 +88,7 @@ work=$4
 # Where things are in the 800x600 window.
 canvas_left=44
 canvas_top=8
+black_swatch="60 580"
 red_swatch="200 580"
 blue_swatch="424 580"
 primary_box="20 580"
@@ -100,6 +116,28 @@ outline_style_face="6 237"
 filled_style_face="6 269"
 # A spot on the frame of the first style button: toolbox grey when the style buttons are away.
 style_frame="4 235"
+# The four layer buttons below those: the one that adds a layer, with a spot on its face, the
+# one that deletes the layer drawn on, with a spot on its icon's minus sign, and the two that
+# move that layer up and down, each with a spot on its icon's arrow. Then spots on the marks
+# under them: one mark for each layer, the top layer's first. A click on a mark's face chooses
+# its layer.
+layer_button="18 320"
+layer_face="6 308"
+delete_layer_button="18 352"
+delete_layer_ink="20 347"
+layer_up_button="18 384"
+layer_up_ink="21 377"
+layer_down_button="18 416"
+layer_down_ink="21 409"
+top_mark_face="18 438"
+second_mark_frame="4 444"
+second_mark_face="18 446"
+third_mark_frame="4 452"
+# A spot on the top edge of each of the first two marks that is frame while the mark's layer
+# shows and a gap, toolbox grey, while it is hidden. A right click on a mark's face hides its
+# layer or shows it again.
+top_mark_gap="6 436"
+second_mark_gap="6 444"
 
 # What minipaint is started with: nothing, or the name of a picture.
 case "$check" in
@@ -339,6 +377,181 @@ fill_outside_looks_right() {
     [ "$(canvas_pixels '#FF0000')" = "29304" ] || return 1
     [ "$(canvas_pixels '#000000')" = "696" ] || return 1
     only_selected "$fill_face" || return 1
+}
+
+# The layer buttons with one mark under them, white: the picture has one layer. The icons of
+# the delete button and the two arrows are dim, since the only layer cannot be deleted or moved.
+one_layer_shows() {
+    [ "$(pixel $layer_face)" = "#C0C0C0" ] || return 1
+    [ "$(pixel $delete_layer_ink)" = "#808080" ] || return 1
+    [ "$(pixel $layer_up_ink)" = "#808080" ] || return 1
+    [ "$(pixel $layer_down_ink)" = "#808080" ] || return 1
+    [ "$(pixel $top_mark_face)" = "#FFFFFF" ] || return 1
+    [ "$(pixel $top_mark_gap)" = "#404040" ] || return 1
+    [ "$(pixel $second_mark_frame)" = "#C0C0C0" ] || return 1
+}
+
+# Two marks: the top layer's white, since the tools draw on it, and the bottom layer's grey.
+# That layer can go down and not up.
+two_layers_show() {
+    [ "$(pixel $layer_face)" = "#C0C0C0" ] || return 1
+    [ "$(pixel $delete_layer_ink)" = "#000000" ] || return 1
+    [ "$(pixel $layer_up_ink)" = "#808080" ] || return 1
+    [ "$(pixel $layer_down_ink)" = "#000000" ] || return 1
+    [ "$(pixel $top_mark_face)" = "#FFFFFF" ] || return 1
+    [ "$(pixel $top_mark_gap)" = "#404040" ] || return 1
+    [ "$(pixel $second_mark_frame)" = "#404040" ] || return 1
+    [ "$(pixel $second_mark_face)" = "#C0C0C0" ] || return 1
+    [ "$(pixel $second_mark_gap)" = "#404040" ] || return 1
+    [ "$(pixel $third_mark_frame)" = "#C0C0C0" ] || return 1
+}
+
+# Two marks, the top layer's white with a dashed frame: it is drawn on, and hidden.
+top_layer_is_hidden() {
+    [ "$(pixel $top_mark_face)" = "#FFFFFF" ] || return 1
+    [ "$(pixel $top_mark_gap)" = "#C0C0C0" ] || return 1
+    [ "$(pixel $second_mark_frame)" = "#404040" ] || return 1
+    [ "$(pixel $second_mark_face)" = "#C0C0C0" ] || return 1
+    [ "$(pixel $second_mark_gap)" = "#404040" ] || return 1
+}
+
+# Two marks, the bottom layer's with a dashed frame, and the top one's as ever.
+bottom_layer_is_hidden() {
+    [ "$(pixel $top_mark_face)" = "#FFFFFF" ] || return 1
+    [ "$(pixel $top_mark_gap)" = "#404040" ] || return 1
+    [ "$(pixel $second_mark_frame)" = "#404040" ] || return 1
+    [ "$(pixel $second_mark_gap)" = "#C0C0C0" ] || return 1
+}
+
+# A solid red block with corners at canvas 100,100 and 299,249, and nothing else.
+layer_red_block_is_whole() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 100 100)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixel 299 249)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixels '#FF0000')" = "30000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "277200" ] || return 1
+}
+
+layer_block_looks_right() {
+    layer_red_block_is_whole || return 1
+    one_layer_shows || return 1
+}
+
+# The picture looks the same with a second layer on top of it.
+layer_added_looks_right() {
+    layer_red_block_is_whole || return 1
+    two_layers_show || return 1
+}
+
+# Two marks again, but the bottom layer's is the white one: the tools draw on that layer,
+# which can go up and not down.
+bottom_layer_is_chosen() {
+    [ "$(pixel $layer_face)" = "#C0C0C0" ] || return 1
+    [ "$(pixel $layer_up_ink)" = "#000000" ] || return 1
+    [ "$(pixel $layer_down_ink)" = "#808080" ] || return 1
+    [ "$(pixel $top_mark_face)" = "#C0C0C0" ] || return 1
+    [ "$(pixel $second_mark_frame)" = "#404040" ] || return 1
+    [ "$(pixel $second_mark_face)" = "#FFFFFF" ] || return 1
+    [ "$(pixel $third_mark_frame)" = "#C0C0C0" ] || return 1
+}
+
+# A solid blue block with corners at 200,150 and 399,349 covers a corner of the red one.
+layer_blue_is_over_red() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 200 150)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 399 349)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 199 150)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "40000" ] || return 1
+    [ "$(canvas_pixels '#FF0000')" = "20000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "247200" ] || return 1
+}
+
+layer_drawn_looks_right() {
+    layer_blue_is_over_red || return 1
+    two_layers_show || return 1
+}
+
+# The picture is the same, with the bottom layer chosen.
+layer_picked_looks_right() {
+    layer_blue_is_over_red || return 1
+    bottom_layer_is_chosen || return 1
+}
+
+# A solid black block with corners at 250,200 and 449,399 lies under the blue one: only
+# the part that sticks out below and to the right of it is seen.
+layer_black_is_under_blue() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 250 200)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 399 349)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 400 349)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 250 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 449 399)" = "#000000" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "40000" ] || return 1
+    [ "$(canvas_pixels '#FF0000')" = "20000" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "17500" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "229700" ] || return 1
+}
+
+# The blue block is all there is, over the checkerboard.
+layer_blue_is_alone() {
+    frame_looks_right || return 1
+    [ "$(canvas_pixel 200 150)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 399 349)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 0 0)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 8 0)" = "#C0C0C0" ] || return 1
+    [ "$(canvas_pixel 108 100)" = "#C0C0C0" ] || return 1
+    [ "$(canvas_pixel 639 479)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 640 479)" = "#808080" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "40000" ] || return 1
+    [ "$(canvas_pixels '#FF0000')" = "0" ] || return 1
+}
+
+# The bottom layer is gone.
+layer_blue_alone_looks_right() {
+    layer_blue_is_alone || return 1
+    one_layer_shows || return 1
+}
+
+# The top layer is hidden: the red block under it shows whole.
+layer_top_hidden_looks_right() {
+    layer_red_block_is_whole || return 1
+    top_layer_is_hidden || return 1
+}
+
+# The bottom layer is hidden: the top one shows as if there were nothing under it.
+layer_bottom_hidden_looks_right() {
+    layer_blue_is_alone || return 1
+    bottom_layer_is_hidden || return 1
+}
+
+# The layer with the blue block has gone under the white one with the red block, which
+# covers it, and is still the layer drawn on.
+layer_moved_down_looks_right() {
+    layer_red_block_is_whole || return 1
+    bottom_layer_is_chosen || return 1
+}
+
+layer_under_looks_right() {
+    layer_black_is_under_blue || return 1
+    bottom_layer_is_chosen || return 1
+}
+
+layer_under_top_chosen_looks_right() {
+    layer_black_is_under_blue || return 1
+    two_layers_show || return 1
+}
+
+# The blue block is 100 further right, and where it was the red block is whole again:
+# moving it left no hole in the picture under it.
+layer_moved_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 300 150)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 499 349)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 299 249)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "40000" ] || return 1
+    [ "$(canvas_pixels '#FF0000')" = "30000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "237200" ] || return 1
+    two_layers_show || return 1
 }
 
 startup_looks_right() {
@@ -1341,6 +1554,123 @@ fill)
     wait_until fill_inside_looks_right "Ctrl+Z did not take back the fill around the box and leave the one inside it"
     xdotool key ctrl+z
     wait_until fill_box_looks_right "a second Ctrl+Z did not take back the fill inside the box"
+    ;;
+layer)
+    click 1 $red_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    drag 1 100 100 299 249
+    wait_until layer_block_looks_right "a red block could not be drawn, or the toolbox did not show one layer"
+    click 1 $layer_button
+    wait_until layer_added_looks_right "a click on the layer button did not add a layer that leaves the picture as it looks"
+    click 1 $blue_swatch
+    drag 1 200 150 399 349
+    wait_until layer_drawn_looks_right "a block drawn on the new layer did not cover the picture under it"
+    click 1 $select_button
+    drag 1 190 140 409 359
+    drag 1 300 250 400 250
+    click 1 $((600 + canvas_left)) $((450 + canvas_top))
+    wait_until layer_moved_looks_right "moving the block on the new layer did not leave the picture under it whole"
+    xdotool key ctrl+z
+    wait_until layer_drawn_looks_right "Ctrl+Z did not take back the move on the new layer"
+    xdotool key ctrl+z
+    wait_until layer_added_looks_right "a second Ctrl+Z did not take back the block drawn on the new layer"
+    xdotool key ctrl+z
+    wait_until layer_block_looks_right "a third Ctrl+Z did not take back the new layer"
+    xdotool key ctrl+y
+    wait_until layer_added_looks_right "Ctrl+Y did not bring the layer back"
+    ;;
+layer_pick)
+    click 1 $red_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    drag 1 100 100 299 249
+    click 1 $layer_button
+    click 1 $blue_swatch
+    drag 1 200 150 399 349
+    wait_until layer_drawn_looks_right "a blue block could not be drawn on a new layer over a red one"
+    click 1 $second_mark_face
+    wait_until layer_picked_looks_right "a click on the bottom layer's mark did not make its mark the white one"
+    click 1 $black_swatch
+    drag 1 250 200 449 399
+    wait_until layer_under_looks_right "a block drawn with the bottom layer chosen did not go under the top layer's block"
+    click 1 $top_mark_face
+    wait_until layer_under_top_chosen_looks_right "a click on the top layer's mark did not make its mark the white one"
+    xdotool key ctrl+z
+    wait_until layer_drawn_looks_right "Ctrl+Z did not take back the block on the bottom layer while the top one was chosen"
+    ;;
+layer_delete)
+    click 1 $red_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    drag 1 100 100 299 249
+    wait_until layer_block_looks_right "a red block could not be drawn, or the delete button was not dim with one layer"
+    click 1 $delete_layer_button
+    click 1 $layer_button
+    wait_until layer_added_looks_right "a click on the delete button with one layer did something, or a layer could not be added"
+    click 1 $blue_swatch
+    drag 1 200 150 399 349
+    wait_until layer_drawn_looks_right "a blue block could not be drawn on a new layer over a red one"
+    click 1 $delete_layer_button
+    wait_until layer_block_looks_right "a click on the delete button did not take away the top layer and its block"
+    xdotool key ctrl+z
+    wait_until layer_drawn_looks_right "Ctrl+Z did not bring the deleted layer back with its block, as the layer drawn on"
+    xdotool key ctrl+y
+    wait_until layer_block_looks_right "Ctrl+Y did not delete the layer again"
+    xdotool key ctrl+z
+    click 1 $second_mark_face
+    wait_until layer_picked_looks_right "the bottom layer could not be chosen after the top one was brought back"
+    click 1 $delete_layer_button
+    wait_until layer_blue_alone_looks_right "deleting the bottom layer did not leave the top one alone over the checkerboard"
+    xdotool key ctrl+z
+    wait_until layer_picked_looks_right "Ctrl+Z did not bring the bottom layer back under the top one, as the layer drawn on"
+    ;;
+layer_hide)
+    click 1 $red_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    drag 1 100 100 299 249
+    click 1 $layer_button
+    click 1 $blue_swatch
+    drag 1 200 150 399 349
+    wait_until layer_drawn_looks_right "a blue block could not be drawn on a new layer over a red one"
+    click 3 $top_mark_face
+    wait_until layer_top_hidden_looks_right "a right click on the top layer's mark did not hide the layer and dash its mark"
+    # Nothing of this is drawn: the layer drawn on is the hidden one.
+    click 1 $black_swatch
+    drag 1 250 200 449 399
+    click 1 $fill_button
+    click 1 $((50 + canvas_left)) $((50 + canvas_top))
+    click 3 $top_mark_face
+    wait_until layer_drawn_looks_right "a second right click did not show the layer again, or something was drawn on it while it was hidden"
+    click 3 $second_mark_face
+    wait_until layer_bottom_hidden_looks_right "a right click on the bottom layer's mark did not hide it and leave the top one over the checkerboard"
+    # Away and back: xdotool waits a long time for a move to where the mouse already is.
+    move_to 300 400
+    click 3 $second_mark_face
+    wait_until layer_drawn_looks_right "a second right click on the bottom layer's mark did not show it again"
+    ;;
+layer_move)
+    click 1 $red_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    drag 1 100 100 299 249
+    wait_until layer_block_looks_right "a red block could not be drawn, or the arrows were not dim with one layer"
+    click 1 $layer_up_button
+    click 1 $layer_down_button
+    click 1 $layer_button
+    click 1 $blue_swatch
+    drag 1 200 150 399 349
+    wait_until layer_drawn_looks_right "a blue block could not be drawn on a new layer over a red one"
+    click 1 $layer_up_button
+    click 1 $layer_down_button
+    wait_until layer_moved_down_looks_right "a click on the down button did not put the top layer under the bottom one"
+    xdotool key ctrl+z
+    wait_until layer_drawn_looks_right "Ctrl+Z did not put the moved layer back on top"
+    xdotool key ctrl+y
+    wait_until layer_moved_down_looks_right "Ctrl+Y did not move the layer down again"
+    click 1 $layer_up_button
+    wait_until layer_drawn_looks_right "a click on the up button did not put the layer back on top"
     ;;
 select)
     click 1 $select_button

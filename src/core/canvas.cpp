@@ -6,10 +6,10 @@
 
 namespace minipaint {
 
-Canvas::Canvas(int width, int height)
+Canvas::Canvas(int width, int height, Colour fill)
     : width_(std::clamp(width, 1, kMaxSize)),
       height_(std::clamp(height, 1, kMaxSize)),
-      pixels_(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_), kWhite) {}
+      pixels_(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_), fill) {}
 
 Colour Canvas::get(int x, int y) const {
     if (!contains(x, y)) {

@@ -13,8 +13,9 @@ public:
     static constexpr int kDefaultHeight = 480;
     static constexpr int kMaxSize = 8192;
 
-    // Sizes outside 1..kMaxSize are clamped. Every pixel starts opaque white.
-    explicit Canvas(int width = kDefaultWidth, int height = kDefaultHeight);
+    // Sizes outside 1..kMaxSize are clamped. Every pixel starts as `fill`:
+    // opaque white unless another colour is given.
+    explicit Canvas(int width = kDefaultWidth, int height = kDefaultHeight, Colour fill = kWhite);
 
     int width() const { return width_; }
     int height() const { return height_; }

@@ -6,6 +6,7 @@
 #include "core/canvas.h"
 #include "core/colour.h"
 #include "core/history.h"
+#include "core/layers.h"
 #include "core/tools.h"
 #include "ui/event.h"
 #include "ui/palette.h"
@@ -60,11 +61,14 @@ public:
     int resize_width() const { return resize_width_; }
     int resize_height() const { return resize_height_; }
 
-    // The box dragged out with the select tool, in canvas pixels. It is
-    // dropped when another tool is chosen and when the canvas is resized.
+    // The box dragged out with the select tool, in canvas pixels, on the
+    // layer the tools draw on. It is dropped when another tool or another
+    // layer is chosen, when the canvas is resized, and when a layer is
+    // added, deleted, moved, taken back or brought back.
     // Once it has been moved its pixels float: they are in the selection, not
-    // on the canvas, until it is dropped. The Delete key fills the box with
-    // the secondary colour, or throws floating pixels away, and drops it.
+    // on the layer, until it is dropped. The Delete key fills the box with
+    // the secondary colour, or on a layer above the bottom one makes it
+    // see-through, or throws floating pixels away, and drops it.
     const SelectTool& selection() const { return select_; }
 
     // What Ctrl+C or Ctrl+X copied last: the pixels of the selection there
@@ -77,11 +81,11 @@ public:
     // Ctrl+Y can then bring back, the one undone last first. A pencil stroke
     // is a step, and so are a drawn line, rectangle or ellipse, a fill, a
     // resize of the canvas, a move of the selection, from when its pixels
-    // are lifted to when they are put down, and a delete of the selection
-    // with the Delete key. A new step brings the redo steps to zero. Nothing
-    // else is a step yet, so any other change to the picture, which is a cut
-    // or a paste, brings both to zero: a step from before it could be
-    // neither taken back nor done again correctly.
+    // are lifted to when they are put down, a delete of the selection with
+    // the Delete key, and a layer added, deleted or moved. A new step brings
+    // the redo steps to zero. Nothing else is a step yet, so any other change to the picture,
+    // which is a cut or a paste, brings both to zero: a step from before it
+    // could be neither taken back nor done again correctly.
     //
     // While moved pixels float, their move is not among these steps yet.
     // Ctrl+Z then puts them down and takes the move back, and Ctrl+Y does
@@ -89,8 +93,29 @@ public:
     std::size_t undo_steps() const { return history_.size(); }
     std::size_t redo_steps() const { return history_.undone(); }
 
-    Canvas& canvas() { return canvas_; }
-    const Canvas& canvas() const { return canvas_; }
+    // The picture: its layers, the bottom one first. It starts as one layer.
+    // A click on the first layer button in the toolbox puts a new,
+    // see-through one on top, as one undo step, and the tools draw on that
+    // one from then on, until a click on another layer's mark in the toolbox
+    // chooses that layer. Choosing a layer is not an undo step. A click on
+    // the second layer button deletes the layer the tools draw on, as one
+    // undo step, unless it is the only one; the tools then draw on the layer
+    // that was under it, or, when it was the bottom one, on the one that was
+    // above it. A click on the third or fourth layer button moves the layer
+    // the tools draw on one place up or down among the others, as one undo
+    // step, unless it is already the top or the bottom one; it stays the
+    // layer they draw on. A right click on a layer's mark hides that layer,
+    // and another shows it again; that is not an undo step either. While
+    // the layer the tools draw on is hidden, they draw nothing. What the
+    // window shows, and what the eyedropper picks up, is every layer that is
+    // not hidden over the ones under it.
+    const Layers& layers() const { return layers_; }
+
+    // The layer the tools draw on: layers().active(). While the picture has
+    // one layer, this is the whole picture. Resizing it by hand is only safe
+    // then: all layers have to stay the same size.
+    Canvas& canvas() { return layers_.active(); }
+    const Canvas& canvas() const { return layers_.active(); }
 
 private:
     Colour& colour_of(MouseButton button) { return button == MouseButton::Left ? primary_ : secondary_; }
@@ -98,6 +123,22 @@ private:
     void pick_colour(int canvas_x, int canvas_y);
     void drag_resize_to(int x, int y);
     bool drop_selection();
+    void record(Step step);
+    void add_layer();
+    void delete_layer();
+    void move_layer(int direction);
+    void choose_layer(int layer);
+    void toggle_layer(int layer);
+    // True while the layer the tools draw on is hidden. The tools then leave
+    // the picture alone, apart from the eyedropper, which never changes it:
+    // a press on the canvas does nothing, and neither does a paste. No
+    // selection is left on a layer when it is hidden, so there is nothing
+    // for the Delete key, a copy or a cut to act on either.
+    bool drawing_is_off() const { return layers_.hidden(layers_.active_index()); }
+    // What is left where pixels are taken away, by moving the selection off
+    // them, the Delete key or a cut: the secondary colour on the bottom
+    // layer, and nothing, so that the layers under it show, on the others.
+    Colour emptied() const { return layers_.active_index() == 0 ? secondary_ : kTransparent; }
     void paint_shape_preview(PixelBuffer& out, int right, int bottom) const;
     void paint_selection(PixelBuffer& out, int right, int bottom) const;
 
@@ -105,7 +146,7 @@ private:
     // the canvas, or dragging the resize handle.
     enum class Press { None, Tool, Resize };
 
-    Canvas canvas_;
+    Layers layers_;
     History history_;
     Pencil pencil_;
     ShapeTool shape_;

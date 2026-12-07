@@ -258,10 +258,12 @@ static bool style_button_is_painted(const PixelBuffer& buffer, ShapeStyle style,
     return true;
 }
 
-// True when everything in the toolbox column below the tool buttons is plain background.
-static bool nothing_below_the_tools(const PixelBuffer& buffer, int height) {
+// True when everything in the toolbox column between the tool buttons and
+// the layer button's dividing line, where the style buttons go, is plain
+// background.
+static bool nothing_where_the_styles_go(const PixelBuffer& buffer, int height) {
     const int tools_end = Toolbox::button_top(Toolbox::tool(Toolbox::kToolCount - 1)) + Toolbox::kButtonSize;
-    for (int y = tools_end; y < height; ++y) {
+    for (int y = tools_end; y < height && y < Toolbox::kLayerDividerTop; ++y) {
         for (int x = 0; x < Toolbox::kWidth; ++x) {
             if (buffer.at(x, y) != Toolbox::kBackgroundPixel) {
                 return false;
@@ -340,11 +342,11 @@ static void style_buttons_show_only_with_a_tool_that_has_styles() {
     PixelBuffer buffer;
     app.paint(buffer);
     CHECK(app.shape_style() == ShapeStyle::Outline);
-    CHECK(nothing_below_the_tools(buffer, app.palette_top()));
+    CHECK(nothing_where_the_styles_go(buffer, app.palette_top()));
 
     click_tool(app, Tool::Line);
     app.paint(buffer);
-    CHECK(nothing_below_the_tools(buffer, app.palette_top()));
+    CHECK(nothing_where_the_styles_go(buffer, app.palette_top()));
 
     click_tool(app, Tool::Ellipse);
     app.paint(buffer);
@@ -353,7 +355,7 @@ static void style_buttons_show_only_with_a_tool_that_has_styles() {
     CHECK(buffer.at(Toolbox::kButtonLeft, Toolbox::kDividerTop) == Toolbox::kFramePixel);
     click_tool(app, Tool::Pencil);
     app.paint(buffer);
-    CHECK(nothing_below_the_tools(buffer, app.palette_top()));
+    CHECK(nothing_where_the_styles_go(buffer, app.palette_top()));
 
     click_tool(app, Tool::Rectangle);
     app.paint(buffer);
@@ -374,7 +376,7 @@ static void style_buttons_show_only_with_a_tool_that_has_styles() {
     // While the eyedropper is borrowed the styles are away, and back after its pick.
     click_tool(app, Tool::Eyedropper);
     app.paint(buffer);
-    CHECK(nothing_below_the_tools(buffer, app.palette_top()));
+    CHECK(nothing_where_the_styles_go(buffer, app.palette_top()));
     click_canvas(app, 10, 10);
     CHECK(app.tool() == Tool::Rectangle);
     app.paint(buffer);
@@ -486,7 +488,7 @@ static void style_buttons_that_do_not_fit_are_left_out() {
     app.paint(buffer);
     CHECK(app.palette_top() == first_bottom - 1);
     CHECK(button_is_painted(buffer, Tool::Rectangle, Toolbox::kSelectedFacePixel));
-    CHECK(nothing_below_the_tools(buffer, app.palette_top()));
+    CHECK(nothing_where_the_styles_go(buffer, app.palette_top()));
     CHECK(buffer.at(0, app.palette_top()) == Palette::kBackgroundPixel);
 }
 

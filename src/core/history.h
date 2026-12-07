@@ -2,15 +2,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "core/canvas.h"
 #include "core/colour.h"
+#include "core/layers.h"
 
 namespace minipaint {
 
-// One change to the picture that can be taken back and done again. It is
-// either pixels set one by one, or one change of the canvas's size.
+// One change to a canvas that can be taken back and done again. It is either
+// pixels set one by one, or one change of the canvas's size.
 //
 // Pixels: those it changed, each with the colour it had before. Pixels changed
 // one after another along a row are kept as one run, so a solid shape costs
@@ -110,21 +112,56 @@ private:
     std::vector<Colour> cropped_;
 };
 
-// The steps that can be undone, and the undone ones that can be redone.
+// The steps that can be undone, and the undone ones that can be redone. A
+// step here is one of five things: pixels changed on one layer, a new size
+// for the whole picture, a layer added on top, a layer deleted, or a layer
+// moved one place up or down among the others.
+//
+// A step that names a layer does so by its place among the layers at the
+// time. Steps are undone and redone in order, so by the time a step's turn
+// comes, the layers are again the ones it was made with.
 class History {
 public:
-    // Adds a step as the latest one, and forgets the undone steps: they can
-    // no longer be redone. A step that changed nothing is not kept, and
-    // leaves the undone steps as they are.
-    void add(Step step);
+    // Adds a step that changed pixels of one layer as the latest one, and
+    // forgets the undone steps: they can no longer be redone. A step that
+    // changed nothing is not kept, and leaves the undone steps as they are.
+    void add(int layer, Step step);
+
+    // Changes the size of every layer, as Step::resize does for one, and
+    // adds that as the latest step. New area gets `fill` on the bottom layer
+    // and is fully see-through on the others. When the picture already has
+    // that size, nothing happens.
+    void resize(Layers& layers, int width, int height, Colour fill);
+
+    // Puts a new, see-through layer on top and adds that as the latest step.
+    // The new layer becomes the active one. Undoing the step while it still
+    // is makes the layer that was active before it active again.
+    void add_layer(Layers& layers);
+
+    // Deletes the active layer and adds that as the latest step, which keeps
+    // the layer, everything on it and whether it is hidden. The layer under
+    // it becomes the active one, or, when it was the bottom layer, the one
+    // that was above it. Undoing the step puts the layer back in its place,
+    // and makes it the active one again unless another layer has been made
+    // active since. Returns false, doing nothing, when the picture has one
+    // layer: the last layer cannot be deleted.
+    bool delete_layer(Layers& layers);
+
+    // Moves the active layer one place up among the layers, for a
+    // `direction` of 1, or one place down, for -1, and adds that as the
+    // latest step. It changes places with the layer that was there, and is
+    // still the active one. Returns false, doing nothing, when there is no
+    // such place: the top layer cannot go up, nor the bottom one down.
+    bool move_layer(Layers& layers, int direction);
 
     // Takes back the latest step and keeps it for redo. Returns false,
-    // leaving the canvas alone, when there is none.
-    bool undo(Canvas& canvas);
+    // leaving the picture alone, when there is none. The picture must be as
+    // the step left it.
+    bool undo(Layers& layers);
 
-    // Does again the step undone last. Returns false, leaving the canvas
+    // Does again the step undone last. Returns false, leaving the picture
     // alone, when there is none.
-    bool redo(Canvas& canvas);
+    bool redo(Layers& layers);
 
     // Forgets every step, undone ones included. For a change to the picture
     // that is not a step: the steps before it could be neither taken back
@@ -139,10 +176,28 @@ public:
     std::size_t undone() const { return undone_.size(); }
 
 private:
+    struct Entry {
+        enum class Kind { Pixels, Size, NewLayer, DeletedLayer, MovedLayer };
+        Kind kind;
+        // Pixels: the layer they are on. NewLayer: the layer that was the
+        // active one before it. DeletedLayer: where the layer was.
+        // MovedLayer: the lower of the two places that were changed.
+        int layer;
+        // Pixels: the one step. Size: a step for each layer, the bottom one
+        // first. The others: none.
+        std::vector<Step> steps;
+        // DeletedLayer: the layer itself, while it is out of the picture,
+        // and the layer that became the active one in its place.
+        std::optional<Layer> deleted = std::nullopt;
+        int active_after = 0;
+    };
+
+    void add(Entry entry);
+
     // Oldest first.
-    std::vector<Step> steps_;
+    std::vector<Entry> steps_;
     // The one undone first comes first, so the last is the next to redo.
-    std::vector<Step> undone_;
+    std::vector<Entry> undone_;
 };
 
 }  // namespace minipaint

@@ -4,6 +4,7 @@
 #include "check.h"
 #include "core/canvas.h"
 #include "core/history.h"
+#include "core/layers.h"
 #include "core/tools.h"
 
 using minipaint::Canvas;
@@ -12,6 +13,7 @@ using minipaint::History;
 using minipaint::kBlack;
 using minipaint::kTransparent;
 using minipaint::kWhite;
+using minipaint::Layers;
 using minipaint::Pencil;
 using minipaint::Shape;
 using minipaint::ShapeTool;
@@ -102,59 +104,62 @@ static void step_puts_back_a_pixel_changed_twice() {
 }
 
 static void history_undoes_the_latest_step_first() {
-    Canvas canvas(20, 10);
+    Layers layers(20, 10);
+    Canvas& canvas = layers.active();
     History history;
     CHECK(history.size() == 0);
-    CHECK(!history.undo(canvas));
+    CHECK(!history.undo(layers));
 
     Step first;
     first.set(canvas, 1, 1, kRed);
     first.set(canvas, 2, 1, kRed);
-    history.add(first);
+    history.add(0, first);
     Step second;
     second.set(canvas, 2, 1, kBlue); // over the first
     second.set(canvas, 3, 1, kBlue);
-    history.add(second);
+    history.add(0, second);
     CHECK(history.size() == 2);
 
-    CHECK(history.undo(canvas));
+    CHECK(history.undo(layers));
     CHECK(history.size() == 1);
     CHECK(canvas.get(1, 1) == kRed);
     CHECK(canvas.get(2, 1) == kRed);
     CHECK(canvas.get(3, 1) == kWhite);
 
-    CHECK(history.undo(canvas));
+    CHECK(history.undo(layers));
     CHECK(history.size() == 0);
     CHECK(count(canvas, kWhite) == 200);
 
-    CHECK(!history.undo(canvas));
+    CHECK(!history.undo(layers));
     CHECK(count(canvas, kWhite) == 200);
 }
 
 static void history_does_not_keep_a_step_that_changed_nothing() {
-    Canvas canvas(20, 10);
+    Layers layers(20, 10);
+    Canvas& canvas = layers.active();
     History history;
     Step real;
     real.set(canvas, 1, 1, kRed);
-    history.add(real);
+    history.add(0, real);
     Step nothing;
     nothing.set(canvas, 1, 1, kRed);
-    history.add(nothing);
+    history.add(0, nothing);
     CHECK(history.size() == 1);
 
-    CHECK(history.undo(canvas));
+    CHECK(history.undo(layers));
     CHECK(canvas.get(1, 1) == kWhite);
 }
 
 static void history_cleared_undoes_nothing() {
-    Canvas canvas(20, 10);
+    Layers layers(20, 10);
+    Canvas& canvas = layers.active();
     History history;
     Step step;
     step.set(canvas, 1, 1, kRed);
-    history.add(step);
+    history.add(0, step);
     history.clear();
     CHECK(history.size() == 0);
-    CHECK(!history.undo(canvas));
+    CHECK(!history.undo(layers));
     CHECK(canvas.get(1, 1) == kRed);
 }
 
@@ -182,83 +187,86 @@ static void step_is_drawn_again_after_being_undone() {
 }
 
 static void history_redoes_undone_steps_in_the_order_they_were_drawn() {
-    Canvas canvas(20, 10);
+    Layers layers(20, 10);
+    Canvas& canvas = layers.active();
     History history;
     CHECK(history.undone() == 0);
-    CHECK(!history.redo(canvas));
+    CHECK(!history.redo(layers));
 
     Step first;
     first.set(canvas, 1, 1, kRed);
     first.set(canvas, 2, 1, kRed);
-    history.add(first);
+    history.add(0, first);
     Step second;
     second.set(canvas, 2, 1, kBlue); // over the first
     second.set(canvas, 3, 1, kBlue);
-    history.add(second);
+    history.add(0, second);
     const Canvas both = canvas;
-    CHECK(!history.redo(canvas)); // nothing undone yet
+    CHECK(!history.redo(layers)); // nothing undone yet
     CHECK(same_pixels(canvas, both));
 
-    CHECK(history.undo(canvas));
-    CHECK(history.undo(canvas));
+    CHECK(history.undo(layers));
+    CHECK(history.undo(layers));
     CHECK(history.size() == 0);
     CHECK(history.undone() == 2);
     CHECK(count(canvas, kWhite) == 200);
 
-    CHECK(history.redo(canvas));
+    CHECK(history.redo(layers));
     CHECK(history.size() == 1);
     CHECK(history.undone() == 1);
     CHECK(canvas.get(1, 1) == kRed);
     CHECK(canvas.get(2, 1) == kRed);
     CHECK(canvas.get(3, 1) == kWhite);
 
-    CHECK(history.redo(canvas));
+    CHECK(history.redo(layers));
     CHECK(history.size() == 2);
     CHECK(history.undone() == 0);
     CHECK(same_pixels(canvas, both));
-    CHECK(!history.redo(canvas));
+    CHECK(!history.redo(layers));
     CHECK(same_pixels(canvas, both));
 }
 
 static void history_forgets_undone_steps_when_one_is_added() {
-    Canvas canvas(20, 10);
+    Layers layers(20, 10);
+    Canvas& canvas = layers.active();
     History history;
     Step first;
     first.set(canvas, 1, 1, kRed);
-    history.add(first);
+    history.add(0, first);
     Step second;
     second.set(canvas, 2, 1, kRed);
-    history.add(second);
-    history.undo(canvas);
+    history.add(0, second);
+    history.undo(layers);
     CHECK(history.undone() == 1);
 
     // A step that changed nothing is not added, and forgets nothing.
     Step nothing;
     nothing.set(canvas, 1, 1, kRed);
-    history.add(nothing);
+    history.add(0, nothing);
     CHECK(history.size() == 1);
     CHECK(history.undone() == 1);
 
     Step third;
     third.set(canvas, 3, 1, kBlue);
-    history.add(third);
+    history.add(0, third);
     CHECK(history.size() == 2);
     CHECK(history.undone() == 0);
-    CHECK(!history.redo(canvas));
+    CHECK(!history.redo(layers));
     CHECK(canvas.get(2, 1) == kWhite);
     CHECK(canvas.get(3, 1) == kBlue);
 }
 
 static void history_cleared_redoes_nothing() {
-    Canvas canvas(20, 10);
+    Layers layers(20, 10);
+    Canvas& canvas = layers.active();
     History history;
     Step step;
     step.set(canvas, 1, 1, kRed);
-    history.add(step);
-    history.undo(canvas);
+    history.add(0, step);
+    history.undo(layers);
     history.clear();
     CHECK(history.undone() == 0);
-    CHECK(!history.redo(canvas));
+    CHECK(!history.redo(layers));
     CHECK(canvas.get(1, 1) == kWhite);
 }
 
@@ -322,43 +330,42 @@ static void resize_step_holds_sizes_to_the_limits() {
 }
 
 static void history_goes_through_resizes_and_drawing_in_turn() {
-    Canvas canvas = patterned(64, 48);
+    Layers layers(64, 48);
+    Canvas& canvas = layers.active();
+    canvas = patterned(64, 48);
     const Canvas at_start = canvas;
     History history;
 
     Step first;
     first.set(canvas, 60, 40, kRed); // will be cropped off
     first.set(canvas, 5, 5, kRed);
-    history.add(first);
+    history.add(0, first);
     const Canvas drawn = canvas;
-    Step shrink;
-    shrink.resize(canvas, 30, 20, kBlue);
-    history.add(shrink);
+    history.resize(layers, 30, 20, kBlue);
     const Canvas shrunk = canvas;
     Step second;
     second.set(canvas, 29, 19, kBlack);
     second.set(canvas, 60, 40, kBlack); // off the canvas now: nothing
-    history.add(second);
-    Step grow;
-    grow.resize(canvas, 80, 60, kTransparent);
-    history.add(grow);
+    history.add(0, second);
+    history.resize(layers, 80, 60, kTransparent);
+    history.resize(layers, 80, 60, kRed); // the size it has: nothing
     Step third;
     third.set(canvas, 60, 40, kBlack); // in the new area
-    history.add(third);
+    history.add(0, third);
     const Canvas at_end = canvas;
     CHECK(history.size() == 5);
     CHECK(canvas.get(70, 50) == kTransparent);
 
-    CHECK(history.undo(canvas));
-    CHECK(history.undo(canvas));
-    CHECK(history.undo(canvas));
+    CHECK(history.undo(layers));
+    CHECK(history.undo(layers));
+    CHECK(history.undo(layers));
     CHECK(same_pixels(canvas, shrunk));
-    CHECK(history.undo(canvas));
+    CHECK(history.undo(layers));
     CHECK(same_pixels(canvas, drawn));
-    CHECK(history.undo(canvas));
+    CHECK(history.undo(layers));
     CHECK(same_pixels(canvas, at_start));
 
-    while (history.redo(canvas)) {
+    while (history.redo(layers)) {
     }
     CHECK(history.size() == 5);
     CHECK(same_pixels(canvas, at_end));

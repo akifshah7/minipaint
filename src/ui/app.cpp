@@ -16,9 +16,72 @@ App::App(int window_width, int window_height)
 // Returns true when there was a selection to drop.
 bool App::drop_selection() {
     Step moved;
-    const bool dropped = select_.drop(canvas_, &moved);
-    history_.add(std::move(moved));
+    const bool dropped = select_.drop(canvas(), &moved);
+    record(std::move(moved));
     return dropped;
+}
+
+// Keeps a step that changed pixels of the layer the tools draw on.
+void App::record(Step step) {
+    history_.add(layers_.active_index(), std::move(step));
+}
+
+// Puts a new, see-through layer on top of the picture, as one undo step. The
+// tools draw on it from then on. A selection belongs to the layer it was made
+// on, so it is put down there first.
+void App::add_layer() {
+    drop_selection();
+    history_.add_layer(layers_);
+    needs_repaint_ = true;
+}
+
+// Deletes the layer the tools draw on, with everything on it, as one undo
+// step. The picture keeps its last layer. A selection is put down first, so
+// that it goes with its layer and comes back with it.
+void App::delete_layer() {
+    if (layers_.count() < 2) {
+        return;
+    }
+    drop_selection();
+    history_.delete_layer(layers_);
+    needs_repaint_ = true;
+}
+
+// Moves the layer the tools draw on one place up among the layers, for a
+// direction of 1, or down, for -1, as one undo step. It stays the layer they
+// draw on. At the end of the stack there is nowhere to go. A selection is put
+// down first, as for every other change to the layers.
+void App::move_layer(int direction) {
+    const int to = layers_.active_index() + direction;
+    if (to < 0 || to >= layers_.count()) {
+        return;
+    }
+    drop_selection();
+    history_.move_layer(layers_, direction);
+    needs_repaint_ = true;
+}
+
+// Hides a layer, or shows a hidden one again. Like choosing a layer, this is
+// not an undo step. Hiding the layer the tools draw on puts the selection
+// down first: nothing is selected on a layer that cannot be seen.
+void App::toggle_layer(int layer) {
+    if (layer == layers_.active_index()) {
+        drop_selection();
+    }
+    layers_.set_hidden(layer, !layers_.hidden(layer));
+    needs_repaint_ = true;
+}
+
+// Makes another layer the one the tools draw on. Like choosing a tool, this
+// is not an undo step, and it puts the selection down first, on the layer it
+// was made on.
+void App::choose_layer(int layer) {
+    if (layer == layers_.active_index()) {
+        return;
+    }
+    drop_selection();
+    layers_.set_active(layer);
+    needs_repaint_ = true;
 }
 
 void App::select_tool(Tool tool) {
@@ -33,13 +96,14 @@ void App::select_tool(Tool tool) {
     needs_repaint_ = true;
 }
 
-// Takes the colour under the mouse, alpha included, for the button that is held.
+// Takes the colour under the mouse, alpha included, for the button that is
+// held. It is the colour seen there, with every layer taken into account.
 void App::pick_colour(int canvas_x, int canvas_y) {
-    if (!canvas_.contains(canvas_x, canvas_y)) {
+    if (!layers_.contains(canvas_x, canvas_y)) {
         return;
     }
     Colour& colour = colour_of(pressed_button_);
-    const Colour picked = canvas_.get(canvas_x, canvas_y);
+    const Colour picked = layers_.shown(canvas_x, canvas_y);
     if (picked != colour) {
         colour = picked;
         needs_repaint_ = true;
@@ -87,41 +151,69 @@ void App::handle(const Event& event) {
             break;
         }
         if (event.x < Toolbox::kWidth) {
+            const int mark = Toolbox::layer_mark_at(event.x, event.y, palette_top(), layers_.count());
             if (event.button != MouseButton::Left) {
+                // The one thing in the toolbox the right button does.
+                if (mark >= 0) {
+                    toggle_layer(layers_.count() - 1 - mark);
+                }
                 break;
             }
             const int button = Toolbox::button_at(event.x, event.y, palette_top());
             const int style = Toolbox::has_styles(tool_) ? Toolbox::style_at(event.x, event.y, palette_top()) : -1;
+            const int layer_button = Toolbox::layer_button_at(event.x, event.y, palette_top());
             if (button >= 0) {
                 select_tool(Toolbox::tool(button));
             } else if (style >= 0 && Toolbox::style(style) != shape_style_) {
                 shape_style_ = Toolbox::style(style);
                 needs_repaint_ = true;
+            } else if (layer_button >= 0) {
+                switch (Toolbox::layer_button(layer_button)) {
+                case LayerButton::Add:
+                    add_layer();
+                    break;
+                case LayerButton::Delete:
+                    delete_layer();
+                    break;
+                case LayerButton::MoveUp:
+                    move_layer(1);
+                    break;
+                case LayerButton::MoveDown:
+                    move_layer(-1);
+                    break;
+                }
+            } else if (mark >= 0) {
+                choose_layer(layers_.count() - 1 - mark);
             }
             break;
         }
-        const int corner_x = kCanvasLeft + canvas_.width();
-        const int corner_y = kCanvasTop + canvas_.height();
+        const int corner_x = kCanvasLeft + canvas().width();
+        const int corner_y = kCanvasTop + canvas().height();
         if (ResizeHandle::contains(corner_x, corner_y, event.x, event.y)) {
             if (event.button == MouseButton::Left) {
                 press_ = Press::Resize;
                 pressed_button_ = event.button;
                 resize_grab_x_ = event.x - corner_x;
                 resize_grab_y_ = event.y - corner_y;
-                resize_width_ = canvas_.width();
-                resize_height_ = canvas_.height();
+                resize_width_ = canvas().width();
+                resize_height_ = canvas().height();
                 needs_repaint_ = true;
             }
             break;
         }
-        if (!canvas_.contains(canvas_x, canvas_y)) {
+        if (!canvas().contains(canvas_x, canvas_y)) {
+            break;
+        }
+        // Nothing is drawn on a hidden layer: what it did could not be seen.
+        // The eyedropper draws nothing, and takes what is seen.
+        if (drawing_is_off() && tool_ != Tool::Eyedropper) {
             break;
         }
         press_ = Press::Tool;
         pressed_button_ = event.button;
         switch (tool_) {
         case Tool::Pencil:
-            pencil_.press(canvas_, canvas_x, canvas_y, colour_of(event.button));
+            pencil_.press(canvas(), canvas_x, canvas_y, colour_of(event.button));
             needs_repaint_ = true;
             break;
         case Tool::Eyedropper:
@@ -146,16 +238,16 @@ void App::handle(const Event& event) {
             if (!select_.contains(canvas_x, canvas_y) && drop_selection()) {
                 needs_repaint_ = true;
             }
-            if (select_.press(canvas_, canvas_x, canvas_y, secondary_)) {
+            if (select_.press(canvas(), canvas_x, canvas_y, emptied())) {
                 needs_repaint_ = true;
             }
             break;
         case Tool::Fill: {
             // The whole fill happens here, as the button goes down; dragging
             // and letting go add nothing to it.
-            Step filled = flood_fill(canvas_, canvas_x, canvas_y, colour_of(event.button));
+            Step filled = flood_fill(canvas(), canvas_x, canvas_y, colour_of(event.button));
             if (!filled.empty()) {
-                history_.add(std::move(filled));
+                record(std::move(filled));
                 needs_repaint_ = true;
             }
             break;
@@ -173,7 +265,7 @@ void App::handle(const Event& event) {
         }
         switch (tool_) {
         case Tool::Pencil:
-            pencil_.drag(canvas_, canvas_x, canvas_y);
+            pencil_.drag(canvas(), canvas_x, canvas_y);
             needs_repaint_ = true;
             break;
         case Tool::Eyedropper:
@@ -187,7 +279,7 @@ void App::handle(const Event& event) {
             }
             break;
         case Tool::Select:
-            if (select_.drag(canvas_, canvas_x, canvas_y)) {
+            if (select_.drag(canvas(), canvas_x, canvas_y)) {
                 needs_repaint_ = true;
             }
             break;
@@ -201,20 +293,19 @@ void App::handle(const Event& event) {
         }
         if (press_ == Press::Resize) {
             drag_resize_to(event.x, event.y);
-            // New area takes the secondary colour; what no longer fits is cropped
-            // off, and kept in the step so that undo can put it back.
+            // New area takes the secondary colour on the bottom layer and is
+            // see-through on the others; what no longer fits is cropped off,
+            // and kept in the step so that undo can put it back.
             drop_selection();
-            Step resize;
-            resize.resize(canvas_, resize_width_, resize_height_, secondary_);
-            history_.add(std::move(resize));
+            history_.resize(layers_, resize_width_, resize_height_, secondary_);
             needs_repaint_ = true;
             press_ = Press::None;
             break;
         }
         switch (tool_) {
         case Tool::Pencil:
-            pencil_.drag(canvas_, canvas_x, canvas_y);
-            history_.add(pencil_.release());
+            pencil_.drag(canvas(), canvas_x, canvas_y);
+            record(pencil_.release());
             needs_repaint_ = true;
             break;
         case Tool::Eyedropper:
@@ -225,11 +316,11 @@ void App::handle(const Event& event) {
         case Tool::Rectangle:
         case Tool::Ellipse:
             shape_.drag(canvas_x, canvas_y);
-            history_.add(shape_.release(canvas_));
+            record(shape_.release(canvas()));
             needs_repaint_ = true;
             break;
         case Tool::Select:
-            if (select_.drag(canvas_, canvas_x, canvas_y)) {
+            if (select_.drag(canvas(), canvas_x, canvas_y)) {
                 needs_repaint_ = true;
             }
             select_.release();
@@ -249,30 +340,31 @@ void App::handle(const Event& event) {
             // One undo step: the fill of the box, or, when moved pixels are
             // thrown away, the hole they left.
             Step wiped;
-            if (select_.wipe(canvas_, secondary_, &wiped)) {
-                history_.add(std::move(wiped));
+            if (select_.wipe(canvas(), emptied(), &wiped)) {
+                record(std::move(wiped));
                 needs_repaint_ = true;
             }
             break;
         }
         case Key::C:
             if (event.ctrl) {
-                select_.copy(canvas_, clipboard_);
+                select_.copy(canvas(), clipboard_);
             }
             break;
         case Key::X:
             // Cut is a copy and then a delete.
-            if (event.ctrl && select_.copy(canvas_, clipboard_)) {
-                select_.wipe(canvas_, secondary_);
+            if (event.ctrl && select_.copy(canvas(), clipboard_)) {
+                select_.wipe(canvas(), emptied());
                 history_.clear();
                 needs_repaint_ = true;
             }
             break;
         case Key::V:
             // The pasted block is a selection, so the select tool takes over.
-            if (event.ctrl && !clipboard_.empty()) {
+            // Nothing is pasted on a hidden layer, as nothing is drawn on it.
+            if (event.ctrl && !clipboard_.empty() && !drawing_is_off()) {
                 select_tool(Tool::Select);
-                select_.paste(canvas_, clipboard_);
+                select_.paste(canvas(), clipboard_);
                 history_.clear();
                 needs_repaint_ = true;
             }
@@ -291,17 +383,24 @@ void App::handle(const Event& event) {
                     const std::size_t steps = history_.size();
                     drop_selection();
                     if (history_.size() > steps) {
-                        history_.undo(canvas_);
+                        history_.undo(layers_);
                     }
                     needs_repaint_ = true;
                 }
                 break;
             }
-            const int width = canvas_.width();
-            const int height = canvas_.height();
-            if (event.key == Key::Z ? history_.undo(canvas_) : history_.redo(canvas_)) {
-                // A selection does not outlast a change of canvas size, this way or by the handle.
-                if (canvas_.width() != width || canvas_.height() != height) {
+            const int width = layers_.width();
+            const int height = layers_.height();
+            const int layer = layers_.active_index();
+            const int count = layers_.count();
+            if (event.key == Key::Z ? history_.undo(layers_) : history_.redo(layers_)) {
+                // A selection does not outlast a change of canvas size, this
+                // way or by the handle. Nor does it outlast its layer, or
+                // move to another: a layer coming or going can change which
+                // one the tools draw on. Only a box is left to drop here:
+                // nothing floats.
+                if (layers_.width() != width || layers_.height() != height || layers_.active_index() != layer ||
+                    layers_.count() != count) {
                     drop_selection();
                 }
                 needs_repaint_ = true;
@@ -314,19 +413,21 @@ void App::handle(const Event& event) {
 }
 
 // Shows the shape being dragged as it would be drawn on release: the same
-// pixels in the same colour, on the part of the canvas that is on screen.
+// pixels in the same colour, under and over the other layers as the layer it
+// will be drawn on is, on the part of the canvas that is on screen.
 // `right` and `bottom` are the window column and row where that part ends.
 void App::paint_shape_preview(PixelBuffer& out, int right, int bottom) const {
     shape_.walk(0, 0, right - kCanvasLeft, bottom - kCanvasTop, [&](int canvas_x, int canvas_y) {
         const int x = canvas_x + kCanvasLeft;
         const int y = canvas_y + kCanvasTop;
         out.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(window_width_) +
-                   static_cast<std::size_t>(x)] = shown_pixel(shape_.colour(), canvas_x, canvas_y);
+                   static_cast<std::size_t>(x)] =
+            shown_pixel(layers_.shown_with(canvas_x, canvas_y, shape_.colour()), canvas_x, canvas_y);
     });
 }
 
 // Shows the selection on the part of the canvas that is on screen: its pixels
-// in place of the canvas's when they float, and the dashed outline. `right`
+// in place of its layer's when they float, and the dashed outline. `right`
 // and `bottom` are the window column and row where that part ends.
 void App::paint_selection(PixelBuffer& out, int right, int bottom) const {
     const int left = kCanvasLeft + select_.left();
@@ -340,7 +441,8 @@ void App::paint_selection(PixelBuffer& out, int right, int bottom) const {
             for (int x = std::max(left, kCanvasLeft); x < x_end; ++x) {
                 const int canvas_x = x - kCanvasLeft;
                 const int canvas_y = y - kCanvasTop;
-                row[x] = shown_pixel(select_.lifted(canvas_x, canvas_y), canvas_x, canvas_y);
+                row[x] = shown_pixel(layers_.shown_with(canvas_x, canvas_y, select_.lifted(canvas_x, canvas_y)),
+                                     canvas_x, canvas_y);
             }
         }
     }
@@ -354,14 +456,14 @@ void App::paint(PixelBuffer& out) {
     out.pixels.assign(static_cast<std::size_t>(window_width_) * static_cast<std::size_t>(window_height_),
                       kWorkspacePixel);
 
-    const int right = std::min(window_width_, kCanvasLeft + canvas_.width());
-    const int bottom = std::min(palette_top(), kCanvasTop + canvas_.height());
+    const int right = std::min(window_width_, kCanvasLeft + layers_.width());
+    const int bottom = std::min(palette_top(), kCanvasTop + layers_.height());
     for (int y = kCanvasTop; y < bottom; ++y) {
         std::uint32_t* row = out.pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(window_width_);
         for (int x = kCanvasLeft; x < right; ++x) {
             const int canvas_x = x - kCanvasLeft;
             const int canvas_y = y - kCanvasTop;
-            row[x] = shown_pixel(canvas_.get(canvas_x, canvas_y), canvas_x, canvas_y);
+            row[x] = shown_pixel(layers_.shown(canvas_x, canvas_y), canvas_x, canvas_y);
         }
     }
     if (shape_.pending()) {
@@ -371,13 +473,13 @@ void App::paint(PixelBuffer& out) {
         paint_selection(out, right, bottom);
     }
 
-    ResizeHandle::paint(out, kCanvasLeft + canvas_.width(), kCanvasTop + canvas_.height());
+    ResizeHandle::paint(out, kCanvasLeft + canvas().width(), kCanvasTop + canvas().height());
     if (press_ == Press::Resize) {
         ResizeHandle::paint_outline(out, kCanvasLeft, kCanvasTop, resize_width_, resize_height_);
     }
 
     // The toolbox and the palette go on last, over anything that reaches under them.
-    Toolbox::paint(out, palette_top(), tool_, shape_style_);
+    Toolbox::paint(out, palette_top(), tool_, shape_style_, layers_);
     Palette::paint(out, palette_top(), primary_, secondary_);
 
     needs_repaint_ = false;

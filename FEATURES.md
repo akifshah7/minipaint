@@ -2,7 +2,7 @@
 
 Everything we plan to build, in the order we plan to build it. The reasons are in `DESIGN.md`.
 
-A box is ticked only when the feature is built and its tests pass. So far: stage 1; stage 2 apart from wheel events and all keys but Delete, C, V, X, Y and Z; from stage 3 undo and redo, with Ctrl+Z and Ctrl+Y, of pencil strokes, lines, rectangles, ellipses, canvas resizes, moves of the selection and deletes with the Delete key, but not yet of a cut or a paste; from stage 4 the palette strip, the display of the two colours, the eyedropper, the line tool, the rectangle and ellipse tools, outline or filled, the flood fill and the toolbox; from stage 5 the checksums, the compressor, the PNG writer and the optimised build; from stage 7 resizing by the corner grip, as one undo step; and from stage 8 the decompressor, a PNG reader that so far takes all five kinds of file at 8 bits or fewer, not interlaced, and opening the file named on the command line; and from stage 9 the select tool, and moving, deleting, copying, cutting and pasting the selection. Nothing in the window calls the writer yet.
+A box is ticked only when the feature is built and its tests pass. So far: stage 1; stage 2 apart from wheel events and all keys but Delete, C, V, X, Y and Z; from stage 3 undo and redo, with Ctrl+Z and Ctrl+Y, of pencil strokes, lines, rectangles, ellipses, canvas resizes, moves of the selection and deletes with the Delete key, but not yet of a cut or a paste; from stage 4 the palette strip, the display of the two colours, the eyedropper, the line tool, the rectangle and ellipse tools, outline or filled, the flood fill and the toolbox; from stage 5 the checksums, the compressor, the PNG writer and the optimised build; from stage 7 resizing by the corner grip, as one undo step; and from stage 8 the decompressor, a PNG reader that so far takes all five kinds of file at 8 bits or fewer, not interlaced, and opening the file named on the command line; and from stage 9 the select tool, and moving, deleting, copying, cutting and pasting the selection; and from stage 10 adding a layer on top of the picture, choosing which layer the tools draw on, deleting that layer, moving it up or down among the others, and hiding a layer and showing it again, with adding, deleting and moving a layer each an undo step. Nothing in the window calls the writer yet.
 
 Gaps that turned up while building are listed under "Found while building" near the end.
 
@@ -53,7 +53,7 @@ Built before the other tools so each of them is undoable from the start.
 - [ ] Shift while dragging holds a line to level, upright or 45°, and a rectangle or ellipse to a square or circle (needs key events)
 - [x] Flood fill, comparing all four channels (the bucket: a click fills with the primary colour, a right click with the secondary, as one undo step)
 - [x] Eyedropper: picks up colour and alpha, into primary or secondary by mouse button
-- [x] Icon-only toolbox, with the current tool marked (pencil, eyedropper, line, rectangle, ellipse, select and bucket so far; each new tool adds its button, and the rectangle and the ellipse have two style buttons below them)
+- [x] Icon-only toolbox, with the current tool marked (pencil, eyedropper, line, rectangle, ellipse, select and bucket so far; each new tool adds its button, and the rectangle and the ellipse have two style buttons below them; below those are the four layer buttons and the layer marks of stage 10)
 - [x] Fixed palette strip, including a transparent swatch
 - [x] Display of the current primary and secondary colours
 - [ ] Keyboard shortcuts for the tools
@@ -66,7 +66,7 @@ After this stage the program is usable for real drawings.
 - [x] Checksums
 - [x] Compressor
 - [x] PNG writer: one format, always with alpha
-- [ ] Ctrl+S saves (a selection that has been moved or pasted is not on the canvas until it is put down, so a save has to put it down first or write it in)
+- [ ] Ctrl+S saves (a selection that has been moved or pasted is not on the canvas until it is put down, so a save has to put it down first or write it in; and with more than one layer it has to write them combined into one, as the picture is seen; whether hidden layers are left out of the file is not decided)
 - [ ] A save that fails leaves the file that was there as it was (how is not decided yet)
 - [ ] Row filters that never make a file larger than it would be with no filtering
 - [x] The build is optimised unless asked otherwise (`-DCMAKE_BUILD_TYPE=Debug` gives the unoptimised one)
@@ -127,6 +127,25 @@ The largest single piece of work. Any PNG, from any program.
 - [x] A delete with the Delete key is one undo step, whether it wipes the box or throws moved pixels away
 - [ ] A cut and a paste are undo steps (not yet: each forgets the steps before it)
 
+## Stage 10: Layers
+
+Added to the plan after the other stages. Adding a layer, drawing on it, choosing a layer, deleting one, hiding one and moving one are what was asked for, and the other ticked items came with building those. The unticked ones are the usual next steps, listed so they are not forgotten; none of them is decided.
+
+- [x] A new, fully see-through layer on top of the picture, added with the first layer button in the toolbox, as one undo step
+- [x] The tools draw on the new layer; what is under it shows wherever it is see-through, and is not touched
+- [x] One mark in the toolbox for each layer, the top layer's first, with the one the tools draw on in white
+- [x] The eyedropper picks up the colour that is seen, every layer that is not hidden included
+- [x] Moving, deleting and cutting on a layer above the bottom one leave it see-through, not the secondary colour
+- [x] A resize of the canvas resizes every layer, as one undo step
+- [x] Choosing which layer the tools draw on, with a click on its mark; what is drawn on a lower layer lies under the layers above it
+- [ ] Reaching the marks that do not fit in the toolbox (those of the lowest layers are left out when the window is too short for them all)
+- [x] Deleting the layer the tools draw on, with the second layer button, as one undo step that brings it back with everything on it; the last layer cannot be deleted
+- [x] Hiding a layer and showing it again, with a right click on its mark, which gets a dashed frame; nothing is drawn on a hidden layer
+- [x] Changing the order of the layers: the third and fourth layer buttons move the layer the tools draw on one place up or down, as one undo step
+- [ ] Merging a layer into the one under it
+- [ ] A fill that goes by what is seen instead of by its own layer
+- [ ] A limit on how many layers there can be, or on their memory
+
 ## Found while building
 
 Gaps in what is built so far. Each is closed by the unticked item named with it, unless it says that none is planned.
@@ -148,6 +167,22 @@ Gaps in what is built so far. Each is closed by the unticked item named with it,
 - **A click on the toolbox puts down a selection that hangs over the left edge.** Pushing a box part-way off the left edge of the canvas leaves the mouse over the toolbox, which starts 8 pixels from the canvas. A click there on a tool button chooses that tool, which puts the selection down, and the part that hung over is cropped off. Ctrl+Z brings the pixels back whole, to where they were lifted from. Paint puts a selection down the same way when a tool is chosen, so no item is planned; whether anything should change is not decided.
 - **A selection can only be dropped with the mouse.** A click on the canvas outside the box, or choosing another tool, drops it. There is no key for that, and none to select the whole picture; a box dragged from corner to corner does that. Stage 9, "Dropping the selection, and selecting the whole picture, from the keyboard".
 - **A copy larger than the canvas loses its overhang.** A copy can be larger than the canvas when the canvas was made smaller after copying. It is pasted whole and hangs over the right and bottom edges, and what hangs over is lost when it is put down. Paint makes the canvas larger instead. Stage 9, "A paste larger than the canvas".
+- **A layer moves one place at a time.** Taking a layer from the top to the bottom of many layers is one click on the down button for each layer it passes, and one undo step for each. Only the layer drawn on can be moved. No item is planned.
+- **The tools do nothing on a hidden layer, and nothing says why.** While the layer drawn on is hidden, a press on the canvas with any tool but the eyedropper is ignored, and so is Ctrl+V. That they do not draw there is settled. What is missing is a sign of it: the only one is the mark in the toolbox, white with a dashed frame. No item is planned.
+- **Ctrl+Z and Ctrl+Y can change a hidden layer.** A step on a layer that has been hidden since is taken back or done again without anything being seen to change. No item is planned.
+- **The dashed frame is hard to make out.** A mark is 28 by 6 pixels, and the dashes are two pixels long. It reads at a glance only next to a mark that is not dashed. No item is planned; it belongs with the size of the marks.
+- **Only the layer drawn on can be deleted.** To delete another layer, its mark has to be clicked first. No item is planned.
+- **A deleted layer is only as safe as the undo steps.** Ctrl+Z brings it back, but a cut or a paste forgets the steps before it, and then the layer is gone for good. Stage 9, "A cut and a paste are undo steps".
+- **Drawing on a lower layer can show nothing.** Where the layers above are opaque, what is drawn under them is covered, the preview of a shape included, and nothing but the white mark in the toolbox says why. Hiding the layers above, with a right click on each one's mark, shows it. No item is planned.
+- **The marks are small to click.** Each is 28 pixels wide and 6 high, with 2 pixels between them, and a click between two marks does nothing. No item is planned; making them taller is a change of two numbers.
+- **The lowest layers cannot be chosen in a short window.** Marks that do not fit above the palette strip are left out, the lowest layers' first, and a layer without a mark cannot be clicked. The window as it starts has room for 15, now that four layer buttons are above them. In a window less than 482 pixels high there is no mark at all, and in one less than 374 high no layer button either, so layers can then be neither chosen nor added. Stage 10, "Reaching the marks that do not fit in the toolbox".
+- **The toolbox column is nearly full.** From the top it holds seven tools, the place of the two style buttons, four layer buttons and the layer marks. Every tool still to come, the brush and the eraser of stage 4 among them, pushes the layer buttons and the marks down by a button, which leaves room for fewer marks: 7 with those two, in the window as it starts. No item is planned; a second column, or the layers in a strip of their own, would settle it.
+- **The eyedropper can pick up a colour that is on no layer.** It takes what is seen. Where a half see-through pixel lies over another layer, that is a mix of the two, and drawing with it puts a colour on the layer that neither had. With opaque colours, which is all the palette and the tools make, it is the colour of the topmost layer that has something there. No item is planned.
+- **The bucket fills a whole empty layer.** A fill takes its area from the layer it is on. On a layer added over a picture, a click inside a shape of the picture under it does not stop at that shape: the layer is see-through all over, so all of it is filled and the picture is covered. Ctrl+Z takes it back. Stage 10, "A fill that goes by what is seen".
+- **Copy takes one layer.** Ctrl+C and Ctrl+X take the selected box from the layer the tools draw on only, not the picture as it is seen there. No item is planned; whether there should be a copy of what is seen is not decided.
+- **Nothing limits how many layers there are.** Every layer holds a colour for each pixel of the canvas, used or not: 1.2 MB at 640 × 480, and 256 MB at the largest size, where a handful of layers would use up the memory of most machines. A resize that crops also keeps what it cropped off every layer for undo, and a deleted layer is kept whole for as long as its undo step is. Stage 10, "A limit on how many layers there can be".
+- **Nothing tells the layers apart but their order.** The marks in the toolbox show how many layers there are and which one is drawn on. They do not show what is on a layer. No item is planned.
+- **The layer buttons have no keys.** A layer is added, deleted and moved with the mouse only. It belongs with the other keys that are not settled: stage 4, "Keyboard shortcuts for the tools".
 - **A large selection takes its memory three times.** The canvas, a floating selection and the copy kept for pasting each hold their own pixels: for the whole of the largest canvas, 256 MB each. Nothing limits this yet; it belongs with the memory question of stage 3.
 - **Undo and redo stop at the last cut or paste.** These are not undo steps yet. Taking back a step from before one of them, or bringing back one undone before it, would put old pixels over what it did, so each of them makes the program forget the steps before it, undone ones included: Ctrl+Z and Ctrl+Y then do nothing until something new is drawn, moved or resized. While a pasted block floats, and after it is put down, Ctrl+Z does not take it away. Stage 9, "A cut and a paste are undo steps".
 - **Nothing limits how many steps are kept for undo and redo.** Each step, undone or not, keeps one colour for every pixel it changed or cropped off until something makes the program forget it, except that a fill, a filled shape, a delete and the hole of a move keep a stretch of a row that was all one colour as that one colour. That is small for a pencil stroke or an outline, and for any of those four over flat colour: under a hundred kilobytes for the whole of a blank canvas of the largest size. Over a busy picture, such as a photograph, they still keep about as much as their part of the canvas takes, as do the landing of a move and a shrink for the part it crops off: 1.2 MB for a filled rectangle over the whole of a busy 640 × 480 canvas, 256 MB over the whole of the largest one. Stage 3, in "Decisions needed" below.
@@ -167,6 +202,9 @@ These are the open questions from `DESIGN.md`, placed at the stage that needs th
 - Stage 5: whether a save puts a floating selection down or writes it in and leaves it floating
 - Stage 9: whether a paste larger than the canvas makes the canvas grow, as in Paint, or is cropped, as now
 - Stage 9: which keys drop the selection and select the whole picture: Escape and Ctrl+A are the usual ones
+- Stage 10: whether a save writes hidden layers into the file or leaves them out, as they are left out of what is seen
+- Stage 10: whether the bucket should go by what is seen, by its own layer as now, or offer both
+- Stage 10: whether layers should survive a save, which PNG cannot do: the plan so far is one combined picture in the file
 
 ## Later, not scheduled
 

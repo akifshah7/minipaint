@@ -1,5 +1,248 @@
 # Changelog
 
+## 2026-12-07: end of the layers round
+
+Later the same day as moving a layer below. Nothing in the program changes in this entry. It closes the day's work on layers, which is the five entries below: the first step, choosing a layer, deleting one, hiding one and moving one. All the tests were run again after building everything from nothing, and `FEATURES.md` was checked against what is built.
+
+### Where the round ends
+
+A picture is now a stack of layers. It starts as one, and behaves exactly as before until a second is added.
+
+| To | Do this | Ctrl+Z takes it back |
+| --- | --- | --- |
+| Add an empty layer on top | Click the first layer button | Yes |
+| Choose the layer the tools draw on | Click its mark | No: it is not a step |
+| Delete the layer drawn on | Click the second layer button | Yes, with everything on it |
+| Move the layer drawn on up or down one place | Click the third or fourth layer button | Yes |
+| Hide a layer, or show it again | Right click its mark | No: it is not a step |
+
+- The layer buttons are in the toolbox below the tools, and under them is one mark for each layer, the top layer's first: white for the layer drawn on, with a dashed frame for a hidden one.
+- A button that would do nothing just now has a dim icon.
+- Every tool works on the layer drawn on and leaves the others alone. The eyedropper is the exception: it picks up what is seen.
+
+### Checked
+
+- **All fifty-five tests pass** with the normal build, after building everything again from nothing, with no compiler warnings: `ctest --test-dir build`. That is twenty-three test programs and thirty-two smoke checks; one program, `layers`, with sixty-one tests, and five smoke checks are new today. Nothing was failing, so nothing had to be fixed.
+- **The twenty-three test programs also pass in an unoptimised build with the address and undefined-behaviour checkers**, and so do the five layer smoke checks with the leak check turned off (`ASAN_OPTIONS=detect_leaks=0`), as the entry for the end of the speed round explains.
+
+### Settled
+
+Two choices made while building were confirmed and are no longer open to change.
+
+- **Holes are see-through on every layer but the bottom one**: the place a moved selection leaves, a delete and a cut.
+- **Nothing is drawn on a hidden layer.**
+
+### Changed
+
+- `FEATURES.md`: every box in stage 10 that is built was ticked in its own round, and they were checked again: ten are ticked and four are not, which are reaching the marks that do not fit, merging, a fill that goes by what is seen, and a limit on layers. In this entry the summary says that adding, deleting and moving a layer are undo steps; the eyedropper item says hidden layers are left out; the toolbox item in stage 4 names the layer buttons and the marks; the entry about tools on a hidden layer says that not drawing there is settled; the entry about a short window gives the heights below which there are no marks and no layer buttons; and two entries are new, both listed below.
+- `DESIGN.md`: in the "Layers" section, the two points about where a new layer goes are one, and the eyedropper, the marks and saving each say what hiding changes.
+
+### Found, not done yet
+
+New in this entry, and in `FEATURES.md` with the ones from the five rounds:
+
+- **The toolbox column is nearly full.** Every tool still to come pushes the layer buttons and the marks down by a button. With the brush and the eraser of stage 4, the window as it starts would have room for 7 marks, where it has room for 15 now.
+- **The eyedropper can pick up a colour that is on no layer**: where a half see-through pixel lies over another layer, it takes the mix that is seen.
+
+The larger things still open from the rounds:
+
+- **The picture still cannot be saved from the window**, and when it can, the file will hold the layers combined into one: PNG has no layers. Whether hidden layers are left out of the file is not decided.
+- **A cut or a paste forgets the undo steps before it**, as before today. That now includes layers: one deleted before a cut or a paste cannot be brought back after it.
+- **Nothing limits how many layers there are**, and at the largest canvas size each one is 256 MB.
+- **A layer whose mark does not fit in the toolbox cannot be chosen or hidden.**
+- **The bucket fills the whole of an empty layer**, since it goes by its own layer and not by what is seen.
+- **The layer buttons have no keys.**
+
+## 2026-12-07: moving a layer up and down
+
+Later the same day as hiding a layer below. Two more layer buttons move the layer the tools draw on one place up or down among the others.
+
+### Added
+
+- **The up and down buttons.** Under the delete button: two sheets with an arrow pointing up, and the same with an arrow pointing down. A left click moves the layer the tools draw on one place up or down. It changes places with the layer that was there, so what covers what changes with it.
+- **The layer stays the one drawn on**, in its new place, and its white mark moves with it. A hidden layer stays hidden.
+- **A move is one undo step.** Ctrl+Z puts the two layers back and Ctrl+Y changes their places again, in turn with the other steps.
+- **An arrow is dim when there is nowhere to go**: the up arrow while the layer drawn on is the top one, the down arrow while it is the bottom one, and both with one layer. A click then does nothing.
+- **Tests.** The `layers` test program has ten more tests: two layers changing places, undo and redo of a move with a step on the moved layer after it, the four buttons under the mouse and when each is dim, and moving layers through the app's events. One new smoke check, `layer_move`, moves the top layer under the bottom one in the real window and back, with Ctrl+Z and Ctrl+Y between. All fifty-five run with `ctest --test-dir build`.
+- **Screenshots.** `layer-moved-down` is new. The other `layer-` pictures were taken again, since the marks are two buttons further down than before.
+
+### Decided
+
+- **Two full-size buttons, stacked under the other two.** The four layer buttons look and stack like the tool buttons. The price is room for the marks: see "Changed".
+- **One place for each click**, and only for the layer drawn on. There is no jump to the top or the bottom.
+- **Moving a layer puts a selection down first**, as adding, choosing, deleting and hiding a layer do. A click on a dim arrow moves nothing and leaves the selection alone.
+- **The bottom layer's rules go with the place, not the layer.** A layer moved to the bottom takes the secondary colour for holes and canvas growth from then on, and the layer that was the bottom one leaves see-through holes once it is higher up.
+- **Ctrl+Z changes the same two layers back** whichever layer is drawn on by then, and that layer stays the one drawn on.
+- **Only the left button moves**, and there are no keys for it, as for the other layer buttons.
+
+### Changed
+
+- The layer marks start 64 pixels further down, under the two new buttons. The window as it starts has room for 15 of them, where it had room for 23.
+- `Toolbox`: the layer buttons are one stack of four, found and painted like the tool buttons, in place of a function for each button. `History`: a fifth kind of step, a moved layer. `Layers`: `swap_with_above`.
+- `tests/smoke.sh`: the positions of the layer marks, and the two arrows among the things checked with the marks: which of them is dim.
+- `DESIGN.md`: the "Layers" section covers moving a layer. `FEATURES.md`: "Changing the order of the layers" in stage 10 is ticked; under "Found while building" the entry about layers that cannot be moved is now about moving one place at a time, and the question of how a layer is moved is gone from "Decisions needed". `README.md`: the two buttons.
+
+### Found, not done yet
+
+Both are in `FEATURES.md`.
+
+- **A layer moves one place at a time**, with one click and one undo step for each place.
+- **Fewer marks fit.** With four layer buttons above them, the window as it starts shows 15 marks, and a layer whose mark does not fit cannot be chosen or hidden. Stage 10, "Reaching the marks that do not fit in the toolbox".
+
+## 2026-12-07: hiding a layer
+
+Later the same day as deleting a layer below. A right click on a layer's mark hides the layer, and another shows it again.
+
+### Added
+
+- **A right click on a mark hides its layer.** The layer is left out of what the window shows, so the layers under it show whole. Everything on it is kept, and so is its place among the layers. A second right click shows it again. Any layer can be hidden, the one drawn on included, and any number of them: with all of them hidden the canvas shows the checkerboard.
+- **A hidden layer's mark has a dashed frame.** The face is as before: white for the layer drawn on, grey for the others.
+- **Tests.** The `layers` test program has eight more tests: what is seen with layers hidden, a hidden layer through a delete and its undo, the dashed mark, and hiding and showing through the app's events, with every tool tried on a hidden layer. One new smoke check, `layer_hide`, hides the top layer and then the bottom one in the real window, tries to draw on the hidden one, and shows each again. All fifty-four run with `ctest --test-dir build`.
+- **Screenshots.** `layer-top-hidden`, `layer-bottom-hidden` and `layer-hidden-zoom`.
+
+### Decided
+
+- **Right click on the mark**, as suggested. A left click still chooses the layer, and the middle button does nothing.
+- **Nothing is drawn on a hidden layer.** While the layer drawn on is hidden, a press on the canvas does nothing with any tool that changes the picture, and Ctrl+V pastes nothing. What they did could not be seen, and would be found only when the layer is shown again. The other way to go, drawing unseen, is a change of one condition.
+- **The eyedropper still works**, and picks up what is seen: hidden layers are left out.
+- **Hiding is not an undo step**, as choosing a layer is not, and keeps the steps that can be redone.
+- **Hiding the layer drawn on puts a selection down first**, so nothing stays selected on a layer that cannot be seen. Hiding another layer leaves the selection alone.
+- **A deleted layer comes back as it was**, hidden if it was hidden. A new layer is never hidden.
+- **Ctrl+Z and Ctrl+Y still reach a hidden layer.** They work through the steps in order, and skipping those on hidden layers would leave the others out of order. A resize of the canvas changes hidden layers too.
+- **Deleting works on a hidden layer**: the delete button deletes the layer drawn on whether it shows or not.
+
+### Changed
+
+- `Layers` holds, for each layer, whether it is hidden, and leaves hidden layers out of what is seen. A layer taken out of the picture and put back takes that with it.
+- `Toolbox::paint` is given the layers themselves instead of their number and the one drawn on.
+- `tests/smoke.sh`: the checks of the layer marks also look at a spot on each mark's frame that is a gap when the layer is hidden.
+- `DESIGN.md`: the "Layers" section covers hiding. `FEATURES.md`: "Hiding a layer and showing it again" in stage 10 is ticked; three new entries under "Found while building" and one new question under "Decisions needed". `README.md`: the right click.
+
+### Found, not done yet
+
+All of these are in `FEATURES.md`.
+
+- **The tools do nothing on a hidden layer, and nothing says why**, apart from the mark: white, with a dashed frame.
+- **The dashed frame is hard to make out** on a mark 6 pixels high.
+- **Whether a save leaves hidden layers out of the file** is not decided. Nothing saves yet.
+- **In the smoke checks, two clicks in a row on the same spot take fifteen seconds**: `xdotool` waits for the mouse to arrive where it already is. The new check moves the mouse away between them.
+
+## 2026-12-07: deleting a layer
+
+Later the same day as choosing a layer below. A second layer button deletes the layer the tools draw on, and Ctrl+Z brings it back.
+
+### Added
+
+- **The delete button.** Under the button that adds a layer: the same two sheets with a minus sign. A left click deletes the layer the tools draw on, with everything on it. The layers above it lie one place lower afterwards, and the marks under the buttons are one fewer.
+- **Ctrl+Z brings the layer back**, in its place among the others and with everything on it, and Ctrl+Y deletes it again. A delete is one undo step, in turn with strokes, shapes and the other steps.
+- **The last layer cannot be deleted.** While the picture has one layer the button's icon is dim, and a click on it does nothing.
+- **Tests.** The `layers` test program has eleven more tests: taking a layer out and putting it back, undo and redo of a delete with steps on other layers before and after it, the button under the mouse and its dim icon, and deleting the top, a middle and the bottom layer through the app's events. One new smoke check, `layer_delete`, deletes the top layer and then the bottom one in the real window and brings each back with Ctrl+Z. All fifty-three run with `ctest --test-dir build`.
+- **Screenshots.** `layer-bottom-deleted` is new. The other `layer-` pictures were taken again, since the marks are one button further down than before.
+
+### Decided
+
+- **After a delete the tools draw on the layer that was under the deleted one.** When the bottom layer is deleted, there is none under it, and they draw on the one that was above it.
+- **The bottom layer can be deleted like any other.** The layer above it becomes the bottom one. Where that layer is see-through the checkerboard shows, and from then on it takes the secondary colour for holes and for canvas growth, as the bottom layer always does.
+- **Ctrl+Z makes the layer it brings back the one drawn on again**, unless another layer has been chosen since the delete: then that one stays chosen.
+- **Deleting a layer puts a selection down first**, on the layer it was made on, as adding and choosing a layer do. A moved selection therefore goes with its layer: one Ctrl+Z brings the layer back with the pixels where they were moved to, and a second one takes the move back.
+- **A dim icon means the button would do nothing.** The toolbox had no such look before. It is the icon in mid grey instead of black, on the usual face.
+- **Only the left button deletes**, and there is no key for it, as for adding a layer.
+
+### Changed
+
+- The layer marks start 32 pixels further down, under the new button. The window as it starts has room for 23 of them, where it had room for 27.
+- `History`: a fourth kind of step, a deleted layer, which holds the layer while it is out of the picture. `Layers`: `remove` and `insert`, which keep the same layer as the one drawn on while the others change places.
+- In `Toolbox` and the tests, the button that adds a layer is now named for what it does, to tell it from the new one.
+- `tests/smoke.sh`: the positions of the layer marks, and the delete button's icon among the things checked with the marks: dim with one layer, black with two.
+- `DESIGN.md`: the "Layers" section covers deleting a layer, undoing that, and what the bottom layer is once the first one is gone. `FEATURES.md`: "Taking a layer away" in stage 10 is ticked, as "Deleting the layer the tools draw on"; under "Found while building" the entry about layers that cannot be taken away is now about hiding and reordering, and two entries are new. `README.md`: the delete button.
+
+### Found, not done yet
+
+Both are in `FEATURES.md`.
+
+- **Only the layer drawn on can be deleted**: another layer's mark has to be clicked first.
+- **A deleted layer is only as safe as the undo steps.** A cut or a paste forgets the steps before it, and a layer deleted before one cannot be brought back afterwards.
+
+## 2026-12-07: choosing a layer
+
+Later the same day as the first step of layers below. A click on a layer's mark in the toolbox now makes that layer the one the tools draw on, so a layer with others on top of it can be drawn on again.
+
+### Added
+
+- **A click on a mark chooses its layer.** A left click on one of the flat marks under the layer button makes its layer the one the tools draw on. The white face moves to that mark. The picture does not change.
+- **Drawing on a lower layer goes under the layers above it.** What is drawn shows where they are see-through and is hidden where they are not. The preview of a line, rectangle or ellipse and a selection being moved are shown the same way, in their place among the layers.
+- **Tests.** The `layers` test program has eleven more tests: the layer drawn on among three, the marks under the mouse, and choosing a layer through the app's events, with drawing, previews, undo and redo, the selection and the hole of a delete or a move. One new smoke check, `layer_pick`, chooses the bottom layer in the real window, draws a block that goes under the top layer's block, chooses the top layer again and takes the block back with Ctrl+Z. All fifty-two run with `ctest --test-dir build`.
+- **Screenshots.** `layer-lower-chosen` and `layer-lower-chosen-zoom`.
+
+### Decided
+
+- **Holes are see-through on every layer but the bottom one.** The entry below left this open to change; it is now settled.
+- **Choosing a layer is not an undo step**, as choosing a tool is not. It keeps the steps that can be redone.
+- **Ctrl+Z and Ctrl+Y work on each step's own layer**, whichever layer is chosen, and leave the choice alone. The one exception: when the layer being drawn on is itself taken back, the layer that was drawn on before it was added is chosen again. A layer brought back with Ctrl+Y is the one drawn on, as when it was first added.
+- **A new layer still goes on top of all the others**, whichever layer is being drawn on, and becomes the one drawn on.
+- **Choosing another layer puts the selection down first**, on the layer it was made on, as choosing a tool does. A click on the mark of the layer already drawn on does nothing, and leaves a selection as it is.
+- **Only the left button chooses**, and only on a mark itself: the two rows between marks belong to neither, as with the gaps between buttons.
+- **The marks keep their size**: 28 by 6 pixels. That is small to click; it was left alone because the look was not what was asked about.
+
+### Changed
+
+- `Layers` keeps which layer is drawn on, instead of that always being the top one, and shows a pixel in that layer's place among the others (`shown_with`), instead of over the layers under the top one (`below_active`, which is gone).
+- `DESIGN.md`: the "Layers" section says how a layer is chosen, that choosing is not an undo step, and that a lower layer's drawing can be hidden. `FEATURES.md`: "Choosing which layer the tools draw on" in stage 10 is ticked, and a new unticked item covers marks that do not fit; under "Found while building" the entry about drawing only on the top layer is replaced by four about what is still missing. `README.md`: clicking a mark.
+
+### Found, not done yet
+
+All of these are in `FEATURES.md`.
+
+- **Drawing on a lower layer can show nothing**, where the layers above it are opaque. Nothing but the white mark says why, and a layer cannot be hidden yet.
+- **The lowest layers cannot be chosen in a short window**: marks that do not fit are left out. The window as it starts has room for 27.
+- **The marks are small to click.**
+
+## 2026-12-07: layers, first step
+
+Later the same day as the end of the speed round below. The picture can now have more than one layer. A button in the toolbox lays a new, empty layer over the picture, and the tools draw on that layer and leave what is under it alone. That is all of it so far: only the top layer can be drawn on, and a layer goes away again only with Ctrl+Z.
+
+### Added
+
+- **The layer button.** Below the tools and the place of the style buttons, under a dividing line of its own: two sheets and a plus sign. A left click puts a new, fully see-through layer on top of the picture. The picture looks the same afterwards, since there is nothing on the new layer yet.
+- **The tools draw on the new layer.** Pencil, line, rectangle, ellipse, bucket, select, move, delete, copy, cut and paste all work on the top layer, and the layers under it are not touched. Where the top layer is see-through, what is under it shows.
+- **A mark for each layer.** Under the layer button is one flat mark for each layer, the top layer's first. The mark of the layer the tools draw on has a white face, like the current tool's button, and the others are grey. Marks that do not fit above the palette strip are left out, the lowest layers' first.
+- **One layer, one step.** Ctrl+Z takes a new layer back and Ctrl+Y brings it back, in turn with strokes, shapes and the other steps. What was drawn on the layer is taken back before the layer is, since it was drawn later.
+- **`Layers`** in `src/core/layers.h` is the picture: canvases of one size on top of each other, and the colour seen at a position. **`over`** in `src/core/colour.h` is one colour seen over another. `History` now works on the layers: a step is pixels changed on one layer, a new size for all of them, or a layer added.
+- **Tests.** One new test program, `layers`: one colour over another, the stack of layers, undo and redo across layers and of a resize, the button and the marks in the toolbox, and then each tool on a second layer through the app's events. One new smoke check, `layer`, adds a layer in the real window, draws a block on it over a block of the picture, moves it away and takes it all back with Ctrl+Z. All fifty-one run with `ctest --test-dir build`.
+- **Screenshots.** `layer-added`, `layer-drawn-over`, `layer-move-dragging`, `layer-moved-away`, and `layer-toolbox-zoom` for the button and the marks.
+
+### Decided
+
+These were not asked for one by one; they are what adding a layer and drawing on it needed an answer to. Each is a few lines and can be changed.
+
+- **The button is in the toolbox, and there is no key.** The keys for the tools are not settled either, so the layer button did not take one.
+- **Tools still replace pixels and never blend**, each on its own layer. Drawing with the transparent swatch on an upper layer rubs out what is on that layer, and the picture under it shows again.
+- **Taking pixels away from an upper layer leaves it see-through**, not the secondary colour: the hole left by moving a selection, the Delete key and Ctrl+X. With the secondary colour, moving a block on an upper layer would leave a white box over the picture. On the bottom layer nothing changes: the secondary colour, as before.
+- **A resize changes every layer.** New area takes the secondary colour on the bottom layer and is see-through on the others. It is one undo step, which brings back what was cropped off each layer.
+- **The eyedropper picks up what is seen**, all layers taken together. On an empty layer it would otherwise only ever pick up "transparent". Where a half see-through pixel lies over another layer, that is a mix of the two that is on neither layer.
+- **The bucket goes by its own layer**, as the other tools do. On an empty layer one click fills the whole layer, whatever is drawn on the picture under it.
+- **Copy and cut take the box from the layer being drawn on**, not from the picture as seen, and a paste lands on that layer.
+- **A selection belongs to its layer.** Adding a layer puts a moved or pasted selection down first, on the layer it was on, as choosing a tool does. Taking a layer back with Ctrl+Z drops a box marked on it.
+- **A picture with one layer behaves exactly as before**, pixel for pixel. A pixel is shown blended over the layers under it only where there are any.
+- **PNG has no layers.** Nothing in the window saves yet. When it does, the file will hold the layers combined into one picture, as it is seen.
+
+### Changed
+
+- `Canvas` can start in a colour other than white, for a see-through layer.
+- `App::canvas()` is now the layer the tools draw on, which is the whole picture while there is one layer. `App::layers()` gives all of them.
+- `tests/test_history.cpp`: the history is given layers instead of one canvas. `tests/test_toolbox.cpp`: the check that nothing is painted below the tools, while a tool without styles is chosen, now stops at the layer button's dividing line.
+- `DESIGN.md`: a new section, "Layers"; "One flat bitmap. No layers" under "What is in" is gone; the notes on canvas growth, the eyedropper and the display under "Transparency" say what layers change. `FEATURES.md`: a new stage 10, with what is built ticked and the usual next steps unticked; the Ctrl+S item says a save has to combine the layers; six new entries under "Found while building" and three under "Decisions needed". `README.md`: the layer button, and a new layer among the things Ctrl+Z takes back.
+
+### Found, not done yet
+
+All of these are in `FEATURES.md`.
+
+- **Only the top layer can be drawn on**, and a layer cannot be taken away, hidden or moved in the order.
+- **The bucket fills a whole empty layer**, where one might expect it to stop at the shapes of the picture under it.
+- **Nothing limits how many layers there are.** At the largest canvas size each one is 256 MB.
+- **The layer button has no key.**
+- **The marks do not show what is on a layer**, and a click on one does nothing.
+
 ## 2026-12-07: end of the speed round
 
 Later the same day as the faster PNG saving below. Nothing in the program changes in this entry. It closes the round about speed on big pictures, which is the four entries below: the optimised build, the flood fill, the faster undo recording and the faster PNG saving. All the tests were run again, `FEATURES.md` was brought up to date, and opening was timed so that what is still slow is written down with numbers.

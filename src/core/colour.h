@@ -59,4 +59,25 @@ constexpr Colour kBlack{0, 0, 0, 255};
 constexpr Colour kWhite{255, 255, 255, 255};
 constexpr Colour kTransparent{0, 0, 0, 0};
 
+// What is seen where `top` lies over `below`: `top` itself where it is opaque
+// or has nothing under it, `below` where `top` is fully see-through, and
+// otherwise the two blended by top's alpha, to the nearest whole number.
+constexpr Colour over(Colour below, Colour top) {
+    if (top.a == 0) {
+        return below;
+    }
+    if (top.a == 255 || below.a == 0) {
+        return top;
+    }
+    // Each colour's share, and the alpha that comes out, all times 255.
+    const std::uint32_t top_share = top.a * 255u;
+    const std::uint32_t below_share = below.a * (255u - top.a);
+    const std::uint32_t alpha = top_share + below_share;
+    const auto channel = [&](std::uint32_t above, std::uint32_t under) {
+        return static_cast<std::uint8_t>((above * top_share + under * below_share + alpha / 2) / alpha);
+    };
+    return Colour{channel(top.r, below.r), channel(top.g, below.g), channel(top.b, below.b),
+                  static_cast<std::uint8_t>((alpha + 127) / 255)};
+}
+
 }  // namespace minipaint
