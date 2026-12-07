@@ -1,9 +1,12 @@
+#include <vector>
+
 #include "check.h"
 #include "core/canvas.h"
 #include "core/colour.h"
 
 using minipaint::Canvas;
 using minipaint::Colour;
+using minipaint::count_leading;
 using minipaint::kTransparent;
 using minipaint::kWhite;
 
@@ -188,7 +191,58 @@ static void resize_keeps_to_the_size_limits() {
     CHECK(canvas.get(0, 0) == kWhite);
 }
 
+// Stretches of every length up to 70, which covers none, one and several of
+// the blocks of sixteen it looks at, with the first other colour at every place.
+static void leading_colours_are_counted_up_to_the_first_other_one() {
+    const Colour red{255, 0, 0, 255};
+    const Colour nearly[4] = {{254, 0, 0, 255}, {255, 1, 0, 255}, {255, 0, 1, 255}, {255, 0, 0, 254}};
+    for (int count = 0; count <= 70; ++count) {
+        std::vector<Colour> colours(static_cast<std::size_t>(count) + 1, red);
+        // One more red follows the ones that are counted: it is not looked at.
+        CHECK(count_leading(colours.data(), count, red) == count);
+        for (int other = 0; other < count; ++other) {
+            colours[static_cast<std::size_t>(other)] = nearly[other % 4];
+            CHECK(count_leading(colours.data(), count, red) == other);
+            // Counting starts wherever it is told to.
+            CHECK(count_leading(colours.data() + other, count - other, red) == 0);
+            CHECK(count_leading(colours.data() + other, count - other, nearly[other % 4]) == 1);
+            CHECK(count_leading(colours.data() + other + 1, count - other - 1, red) == count - other - 1);
+            colours[static_cast<std::size_t>(other)] = red;
+        }
+    }
+    CHECK(count_leading(nullptr, 0, red) == 0);
+}
+
+static void a_row_is_the_canvas_own_pixels() {
+    Canvas canvas(7, 5);
+    const Colour red{255, 0, 0, 128};
+    canvas.set(3, 2, red);
+    canvas.set(6, 4, red);
+    const Canvas& fixed = canvas;
+    for (int y = 0; y < 5; ++y) {
+        for (int x = 0; x < 7; ++x) {
+            CHECK(fixed.row(y)[x] == canvas.get(x, y));
+        }
+    }
+    CHECK(fixed.row(2)[3] == red);
+
+    // Writing through it changes the picture.
+    canvas.row(0)[0] = red;
+    canvas.row(4)[5] = red;
+    CHECK(canvas.get(0, 0) == red);
+    CHECK(canvas.get(5, 4) == red);
+    CHECK(canvas.get(1, 0) == kWhite);
+
+    // After a resize the rows are those of the new size.
+    canvas.resize(3, 9, kTransparent);
+    CHECK(canvas.row(0)[0] == red);
+    CHECK(canvas.row(2)[2] == kWhite);
+    CHECK(canvas.row(8)[2] == kTransparent);
+}
+
 int main() {
+    leading_colours_are_counted_up_to_the_first_other_one();
+    a_row_is_the_canvas_own_pixels();
     growing_keeps_the_picture_and_fills_the_new_area();
     shrinking_crops();
     resize_keeps_to_the_size_limits();

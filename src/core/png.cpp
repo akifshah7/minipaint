@@ -68,24 +68,72 @@ int paeth(int left, int above, int above_left) {
 // 1: the pixel to the left, 2: the row above, 3: the mean of those two,
 // 4: paeth). Pixels off the left or top edge count as zero. Returns the sum
 // of the results read as signed numbers, which is small when the filter fits.
+//
+// Each filter has a loop of its own with nothing to decide inside it, so the
+// compiler can work on many bytes at a time. The first pixel has no pixel to
+// its left and is done apart.
 std::uint64_t filter_row(int filter, const std::uint8_t* row, const std::uint8_t* above, std::size_t size,
                          std::uint8_t* out) {
-    std::uint64_t sum = 0;
-    for (std::size_t i = 0; i < size; ++i) {
-        const int left = i >= kBytesPerPixel ? row[i - kBytesPerPixel] : 0;
-        const int up = above[i];
-        const int up_left = i >= kBytesPerPixel ? above[i - kBytesPerPixel] : 0;
-        int predicted = 0;
-        switch (filter) {
-            case 1: predicted = left; break;
-            case 2: predicted = up; break;
-            case 3: predicted = (left + up) / 2; break;
-            case 4: predicted = paeth(left, up, up_left); break;
-            default: break;
+    const std::size_t first = std::min(size, kBytesPerPixel);
+    switch (filter) {
+    case 1:
+        for (std::size_t i = 0; i < first; ++i) {
+            out[i] = row[i];
         }
-        const std::uint8_t value = static_cast<std::uint8_t>(row[i] - predicted);
-        out[i] = value;
-        sum += value < 128 ? value : 256u - value;
+        for (std::size_t i = first; i < size; ++i) {
+            out[i] = static_cast<std::uint8_t>(row[i] - row[i - kBytesPerPixel]);
+        }
+        break;
+    case 2:
+        for (std::size_t i = 0; i < size; ++i) {
+            out[i] = static_cast<std::uint8_t>(row[i] - above[i]);
+        }
+        break;
+    case 3:
+        for (std::size_t i = 0; i < first; ++i) {
+            out[i] = static_cast<std::uint8_t>(row[i] - above[i] / 2);
+        }
+        for (std::size_t i = first; i < size; ++i) {
+            out[i] = static_cast<std::uint8_t>(row[i] - (row[i - kBytesPerPixel] + above[i]) / 2);
+        }
+        break;
+    case 4:
+        for (std::size_t i = 0; i < first; ++i) {
+            out[i] = static_cast<std::uint8_t>(row[i] - paeth(0, above[i], 0));
+        }
+        // paeth() spelled out in 16-bit numbers, which are wide enough for it
+        // and let twice as many bytes be worked on at a time as ints would.
+        for (std::size_t i = first; i < size; ++i) {
+            const std::int16_t left = row[i - kBytesPerPixel];
+            const std::int16_t up = above[i];
+            const std::int16_t up_left = above[i - kBytesPerPixel];
+            const std::int16_t from_left = static_cast<std::int16_t>(std::abs(up - up_left));
+            const std::int16_t from_up = static_cast<std::int16_t>(std::abs(left - up_left));
+            const std::int16_t from_up_left = static_cast<std::int16_t>(std::abs(left + up - 2 * up_left));
+            const std::int16_t predicted =
+                from_left <= from_up && from_left <= from_up_left ? left : from_up <= from_up_left ? up : up_left;
+            out[i] = static_cast<std::uint8_t>(row[i] - predicted);
+        }
+        break;
+    default:
+        std::memcpy(out, row, size);
+        break;
+    }
+    // The sum, added up in blocks small enough for a 16-bit total: each byte
+    // counts for 128 at most.
+    constexpr std::size_t kBlock = 256;
+    std::uint64_t sum = 0;
+    std::size_t i = 0;
+    for (; i + kBlock <= size; i += kBlock) {
+        std::uint16_t block = 0;
+        for (std::size_t j = 0; j < kBlock; ++j) {
+            const std::uint8_t value = out[i + j];
+            block = static_cast<std::uint16_t>(block + (value < 128 ? value : static_cast<std::uint8_t>(-value)));
+        }
+        sum += block;
+    }
+    for (; i < size; ++i) {
+        sum += out[i] < 128 ? out[i] : 256u - out[i];
     }
     return sum;
 }
@@ -150,28 +198,37 @@ std::vector<std::uint8_t> encode_png(const Canvas& canvas) {
     // the largest canvas is under 2^29 even if nothing compresses.
     const std::size_t pixels = begin_chunk(file, "IDAT");
     {
+        // A canvas row is already what the file wants: four bytes a pixel,
+        // red, green, blue, alpha.
+        static_assert(sizeof(Colour) == kBytesPerPixel, "a colour is four bytes, in the file's order");
+        const auto bytes_of_row = [&](int y) { return reinterpret_cast<const std::uint8_t*>(canvas.row(y)); };
         const std::size_t row_size = static_cast<std::size_t>(canvas.width()) * kBytesPerPixel;
-        std::vector<std::uint8_t> row(row_size);
-        std::vector<std::uint8_t> above(row_size, 0);
+        // The row above the first one counts as all zeros.
+        const std::vector<std::uint8_t> zeros(row_size, 0);
         // A filtered row is its filter number followed by the filtered bytes.
         std::vector<std::uint8_t> best(row_size + 1);
         std::vector<std::uint8_t> trial(row_size + 1);
         Deflater deflater(file);
         for (int y = 0; y < canvas.height(); ++y) {
-            for (int x = 0; x < canvas.width(); ++x) {
-                const Colour colour = canvas.get(x, y);
-                std::uint8_t* at = row.data() + static_cast<std::size_t>(x) * kBytesPerPixel;
-                at[0] = colour.r;
-                at[1] = colour.g;
-                at[2] = colour.b;
-                at[3] = colour.a;
-            }
+            const std::uint8_t* const row = bytes_of_row(y);
+            const std::uint8_t* const above = y > 0 ? bytes_of_row(y - 1) : zeros.data();
             // Each row gets the filter that leaves the smallest numbers,
             // which is usually the one that compresses best. A filter that
             // leaves nothing but zeros cannot be bettered.
+            //
+            // A row that is the same as the one above needs no trying out:
+            // filter 2 leaves nothing but zeros, and of the two tried before
+            // it, filter 0 does so only for a row of zeros and filter 1 never
+            // does without filter 0.
+            if (std::memcmp(row, above, row_size) == 0) {
+                const std::uint8_t filter = std::memcmp(row, zeros.data(), row_size) == 0 ? 0 : 2;
+                deflater.write(&filter, 1);
+                deflater.write_repeated(0, row_size);
+                continue;
+            }
             std::uint64_t best_sum = 0;
             for (int filter = 0; filter < kFilters && (filter == 0 || best_sum != 0); ++filter) {
-                const std::uint64_t sum = filter_row(filter, row.data(), above.data(), row_size, trial.data() + 1);
+                const std::uint64_t sum = filter_row(filter, row, above, row_size, trial.data() + 1);
                 if (filter == 0 || sum < best_sum) {
                     trial[0] = static_cast<std::uint8_t>(filter);
                     best.swap(trial);
@@ -179,7 +236,6 @@ std::vector<std::uint8_t> encode_png(const Canvas& canvas) {
                 }
             }
             deflater.write(best.data(), best.size());
-            row.swap(above);
         }
         deflater.finish();
     }

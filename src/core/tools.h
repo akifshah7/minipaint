@@ -11,7 +11,7 @@
 
 namespace minipaint {
 
-enum class Tool { Pencil, Eyedropper, Line, Rectangle, Ellipse, Select };
+enum class Tool { Pencil, Eyedropper, Line, Rectangle, Ellipse, Select, Fill };
 
 // Freehand one-pixel line. Positions are canvas coordinates and may lie outside the canvas.
 class Pencil {

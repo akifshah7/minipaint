@@ -1,3 +1,4 @@
+#include <climits>
 #include <cstdint>
 
 #include "check.h"
@@ -504,6 +505,278 @@ static void shape_that_draws_nothing_hands_back_an_empty_step() {
     CHECK(count(canvas, kWhite) == 64 * 48);
 }
 
+static void run_is_set_and_put_back() {
+    const Canvas before = patterned(40, 30);
+    Canvas canvas = before;
+    Step step;
+    step.set_run(canvas, 5, 7, 20, kRed);
+    CHECK(!step.empty());
+    CHECK(count(canvas, kRed) == 20);
+    CHECK(canvas.get(4, 7) == pattern(4, 7));
+    CHECK(canvas.get(5, 7) == kRed);
+    CHECK(canvas.get(24, 7) == kRed);
+    CHECK(canvas.get(25, 7) == pattern(25, 7));
+    const Canvas after = canvas;
+
+    step.undo(canvas);
+    CHECK(same_pixels(canvas, before));
+    step.redo(canvas);
+    CHECK(same_pixels(canvas, after));
+    step.undo(canvas);
+    CHECK(same_pixels(canvas, before));
+}
+
+static void run_is_cut_off_at_the_canvas_edges() {
+    Canvas canvas(40, 30);
+    Step step;
+    step.set_run(canvas, -10, 3, 15, kRed);   // columns 0..4
+    step.set_run(canvas, 35, 4, 15, kRed);    // columns 35..39
+    step.set_run(canvas, -10, 5, 100, kRed);  // the whole row
+    step.set_run(canvas, -2000000000, 6, INT_MAX, kRed); // ends at column 147483646, far to the right
+    step.set_run(canvas, 39, 7, INT_MAX, kRed);          // one pixel, with a length that would overflow
+    CHECK(count(canvas, kRed) == 5 + 5 + 40 + 40 + 1);
+    CHECK(canvas.get(4, 3) == kRed);
+    CHECK(canvas.get(5, 3) == kWhite);
+    CHECK(canvas.get(34, 4) == kWhite);
+    CHECK(canvas.get(39, 7) == kRed);
+
+    // Nothing of these is on the canvas.
+    Step off;
+    off.set_run(canvas, 0, -1, 40, kBlue);
+    off.set_run(canvas, 0, 30, 40, kBlue);
+    off.set_run(canvas, 40, 3, 5, kBlue);
+    off.set_run(canvas, -5, 3, 5, kBlue);
+    off.set_run(canvas, -2000000000, 3, 1999999999, kBlue);
+    off.set_run(canvas, 10, 3, 0, kBlue);
+    off.set_run(canvas, 10, 3, -7, kBlue);
+    off.set_run(canvas, INT_MAX, INT_MAX, INT_MAX, kBlue);
+    off.set_run(canvas, INT_MIN, INT_MIN, INT_MIN, kBlue);
+    CHECK(off.empty());
+    CHECK(count(canvas, kBlue) == 0);
+
+    step.undo(canvas);
+    CHECK(count(canvas, kWhite) == 40 * 30);
+}
+
+static void run_that_changes_nothing_is_empty() {
+    Canvas canvas(40, 30);
+    Step step;
+    step.set_run(canvas, 0, 0, 40, kWhite);
+    step.set_run(canvas, 10, 10, 3, kWhite);
+    CHECK(step.empty());
+    CHECK(step.colours_held() == 0);
+
+    // Only the pixels that change are kept.
+    canvas.set(12, 10, kBlue);
+    step.set_run(canvas, 0, 10, 40, kWhite);
+    CHECK(!step.empty());
+    CHECK(step.colours_held() == 1);
+    step.undo(canvas);
+    CHECK(canvas.get(12, 10) == kBlue);
+    CHECK(count(canvas, kWhite) == 40 * 30 - 1);
+}
+
+// The point of a run: a stretch of one colour is kept as that one colour,
+// however long it is, and still comes back right.
+static void flat_stretches_take_one_colour_each() {
+    Canvas canvas(200, 10);
+    Step flat;
+    for (int y = 0; y < 10; ++y) {
+        flat.set_run(canvas, 0, y, 200, kRed);
+    }
+    CHECK(count(canvas, kRed) == 2000);
+    CHECK(flat.colours_held() == 10);
+    flat.undo(canvas);
+    CHECK(count(canvas, kWhite) == 2000);
+    CHECK(flat.colours_held() == 10);
+    flat.redo(canvas);
+    CHECK(count(canvas, kRed) == 2000);
+    flat.undo(canvas);
+
+    // A row of long and short stretches, some of them the new colour already:
+    // 50 white, 1 black, 2 white, 3 blue, 30 red, 4 black, 110 white.
+    const auto draw = [](Canvas& on) {
+        on.set(50, 4, kBlack);
+        for (int x = 53; x < 56; ++x) on.set(x, 4, kBlue);
+        for (int x = 56; x < 86; ++x) on.set(x, 4, kRed);
+        for (int x = 86; x < 90; ++x) on.set(x, 4, kBlack);
+    };
+    draw(canvas);
+    const Canvas before = canvas;
+    Step mixed;
+    mixed.set_run(canvas, 0, 4, 200, kRed);
+    CHECK(count(canvas, kRed) == 200);
+    // One each for the 50, the 4 and the 110; one a pixel for the 1, the 2 and the 3; none for the red.
+    CHECK(mixed.colours_held() == 3 + 6);
+    const Canvas after = canvas;
+    mixed.undo(canvas);
+    CHECK(same_pixels(canvas, before));
+    mixed.redo(canvas);
+    CHECK(same_pixels(canvas, after));
+    mixed.undo(canvas);
+    CHECK(same_pixels(canvas, before));
+
+    // Pixel by pixel, the same change holds a colour for every pixel.
+    Step slow;
+    for (int x = 0; x < 200; ++x) {
+        slow.set(canvas, x, 4, kRed);
+    }
+    CHECK(same_pixels(canvas, after));
+    CHECK(slow.colours_held() == 170);
+    slow.undo(canvas);
+    CHECK(same_pixels(canvas, before));
+}
+
+static void run_and_single_pixels_over_each_other_are_put_back() {
+    const Canvas before(60, 5);
+    Canvas canvas = before;
+    Step step;
+    step.set_run(canvas, 0, 2, 60, kRed);  // flat: kept as one colour
+    step.set(canvas, 30, 2, kBlue);        // a pixel of it changed again
+    step.set(canvas, 31, 2, kBlue);
+    step.set_run(canvas, 20, 2, 20, kBlack); // over both, in three stretches
+    step.set(canvas, 60, 2, kBlue);        // off the canvas
+    step.set(canvas, 59, 2, kBlue);        // the run's last pixel
+    step.set_run(canvas, 0, 2, 60, kRed);  // and back to all red
+    const Canvas after = canvas;
+    CHECK(count(after, kRed) == 60);
+    for (int round = 0; round < 3; ++round) {
+        step.undo(canvas);
+        CHECK(same_pixels(canvas, before));
+        step.redo(canvas);
+        CHECK(same_pixels(canvas, after));
+    }
+}
+
+static void stretch_is_found_and_set() {
+    Canvas canvas(50, 6);
+    canvas.set(30, 2, kBlack);
+    const Canvas before = canvas;
+    Step step;
+    // From column 10 up to the black pixel.
+    CHECK(step.set_stretch(canvas, 10, 2, kRed) == 20);
+    CHECK(count(canvas, kRed) == 20);
+    CHECK(canvas.get(9, 2) == kWhite);
+    CHECK(canvas.get(10, 2) == kRed);
+    CHECK(canvas.get(29, 2) == kRed);
+    CHECK(canvas.get(30, 2) == kBlack);
+    CHECK(step.colours_held() == 1);
+    // The black pixel alone, and then from after it to the edge of the canvas.
+    CHECK(step.set_stretch(canvas, 30, 2, kBlue) == 1);
+    CHECK(step.set_stretch(canvas, 31, 2, kBlue) == 19);
+    CHECK(count(canvas, kBlue) == 20);
+    CHECK(canvas.get(49, 2) == kBlue);
+    CHECK(canvas.get(0, 3) == kWhite);
+    // The last pixel of a row is a stretch of one.
+    CHECK(step.set_stretch(canvas, 49, 5, kRed) == 1);
+    const Canvas after = canvas;
+
+    // A stretch that already has the colour is measured and left alone.
+    Step same;
+    CHECK(same.set_stretch(canvas, 0, 0, kWhite) == 50);
+    CHECK(same.set_stretch(canvas, 12, 2, kRed) == 18);
+    CHECK(same.empty());
+    // And outside the canvas there is none.
+    CHECK(same.set_stretch(canvas, -1, 0, kRed) == 0);
+    CHECK(same.set_stretch(canvas, 50, 0, kRed) == 0);
+    CHECK(same.set_stretch(canvas, 0, -1, kRed) == 0);
+    CHECK(same.set_stretch(canvas, 0, 6, kRed) == 0);
+    CHECK(same.empty());
+    CHECK(same_pixels(canvas, after));
+
+    step.undo(canvas);
+    CHECK(same_pixels(canvas, before));
+    step.redo(canvas);
+    CHECK(same_pixels(canvas, after));
+}
+
+// Numbers that look random and are the same on every run.
+struct Dice {
+    std::uint32_t state;
+    int below(int limit) {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<int>((state >> 8) % static_cast<std::uint32_t>(limit));
+    }
+};
+
+// Steps made of runs, stretches and single pixels in any order, over pictures
+// with flat parts and busy parts, against the same changes made with nothing
+// but single pixels: the canvas, undo, redo and empty all come out the same.
+static void runs_and_stretches_do_what_single_pixels_do() {
+    const Colour colours[4] = {kWhite, kBlack, kBlue, {255, 255, 255, 128}};
+    Dice dice{7};
+    long held_by_runs = 0;
+    long held_by_pixels = 0;
+    for (int round = 0; round < 2000; ++round) {
+        const int width = 1 + dice.below(round % 4 == 0 ? 5 : 70);
+        const int height = 1 + dice.below(8);
+        // Out of 100 pixels, how many differ from the one before: flat pictures to busy ones.
+        const int busy = dice.below(4) == 0 ? 60 : dice.below(12);
+        Canvas picture(width, height);
+        Colour colour = colours[0];
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                if (dice.below(100) < busy) {
+                    colour = colours[dice.below(4)];
+                }
+                picture.set(x, y, colour);
+            }
+        }
+
+        Canvas canvas = picture;
+        Canvas expected = picture;
+        Step step;
+        Step pixels;
+        const int changes = 1 + dice.below(12);
+        for (int change = 0; change < changes; ++change) {
+            const Colour to = colours[dice.below(4)];
+            const int x = dice.below(width + 6) - 3;
+            const int y = dice.below(height + 2) - 1;
+            const int kind = dice.below(3);
+            if (kind == 0) {
+                step.set(canvas, x, y, to);
+                pixels.set(expected, x, y, to);
+            } else if (kind == 1) {
+                const int length = dice.below(width + 8) - 2;
+                step.set_run(canvas, x, y, length, to);
+                for (int i = 0; i < length; ++i) {
+                    pixels.set(expected, x + i, y, to);
+                }
+            } else {
+                int length = 0;
+                if (expected.contains(x, y)) {
+                    const Colour old = expected.get(x, y);
+                    while (x + length < width && expected.get(x + length, y) == old) {
+                        ++length;
+                    }
+                }
+                CHECK(step.set_stretch(canvas, x, y, to) == length);
+                for (int i = 0; i < length; ++i) {
+                    pixels.set(expected, x + i, y, to);
+                }
+            }
+        }
+        const bool same = same_pixels(canvas, expected);
+        CHECK(same);
+        CHECK(step.empty() == pixels.empty());
+        CHECK(step.colours_held() <= pixels.colours_held());
+        held_by_runs += static_cast<long>(step.colours_held());
+        held_by_pixels += static_cast<long>(pixels.colours_held());
+        for (int again = 0; again < 2; ++again) {
+            step.undo(canvas);
+            CHECK(same_pixels(canvas, picture));
+            step.redo(canvas);
+            CHECK(same_pixels(canvas, expected));
+        }
+        if (!same) {
+            break;
+        }
+    }
+    // Enough of the pictures were flat for the runs to have paid off.
+    CHECK(held_by_pixels > 20000);
+    CHECK(2 * held_by_runs < held_by_pixels);
+}
+
 int main() {
     step_sets_pixels_and_puts_them_back();
     step_ignores_what_changes_nothing();
@@ -526,5 +799,12 @@ int main() {
     pencil_stroke_that_changes_nothing_is_empty();
     shape_hands_back_what_it_drew();
     shape_that_draws_nothing_hands_back_an_empty_step();
+    run_is_set_and_put_back();
+    run_is_cut_off_at_the_canvas_edges();
+    run_that_changes_nothing_is_empty();
+    flat_stretches_take_one_colour_each();
+    run_and_single_pixels_over_each_other_are_put_back();
+    stretch_is_found_and_set();
+    runs_and_stretches_do_what_single_pixels_do();
     return check_result();
 }

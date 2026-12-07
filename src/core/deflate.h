@@ -25,6 +25,11 @@ public:
 
     void write(const std::uint8_t* data, std::size_t size);
 
+    // Writes `count` bytes that all have the value `byte`. The stream comes
+    // out as it would from write with that many such bytes; this way they
+    // need not exist anywhere, and their checksum takes no time.
+    void write_repeated(std::uint8_t byte, std::size_t count);
+
     // Ends the stream. `out` is not a complete stream until this has been
     // called, once, after the last write.
     void finish();

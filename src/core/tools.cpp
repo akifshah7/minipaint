@@ -53,7 +53,30 @@ Step ShapeTool::release(Canvas& canvas) {
     if (!pending_) {
         return drawn;
     }
-    walk(0, 0, canvas.width(), canvas.height(), [&](int x, int y) { drawn.set(canvas, x, y, colour_); });
+    // A solid shape is set a row at a time, the part of each row that is on
+    // the canvas. The corners may be a long way outside it.
+    const auto set_row = [&](int x_left, int x_right, int y) {
+        const int first = std::max(x_left, 0);
+        const int last = std::min(x_right, canvas.width() - 1);
+        if (first <= last) {
+            drawn.set_run(canvas, first, y, last - first + 1, colour_);
+        }
+    };
+    switch (shape_) {
+    case Shape::FilledRectangle: {
+        const int bottom = std::min(std::max(start_y_, end_y_), canvas.height() - 1);
+        for (int y = std::max(std::min(start_y_, end_y_), 0); y <= bottom; ++y) {
+            set_row(std::min(start_x_, end_x_), std::max(start_x_, end_x_), y);
+        }
+        break;
+    }
+    case Shape::FilledEllipse:
+        walk_ellipse_rows(start_x_, start_y_, end_x_, end_y_, set_row);
+        break;
+    default:
+        walk(0, 0, canvas.width(), canvas.height(), [&](int x, int y) { drawn.set(canvas, x, y, colour_); });
+        break;
+    }
     pending_ = false;
     return drawn;
 }
@@ -141,9 +164,7 @@ bool SelectTool::drop(Canvas& canvas, Step* moved) {
                 Step unrecorded;
                 Step& step = moved != nullptr ? *moved : unrecorded;
                 for (int y = hole_top_; y < hole_top_ + height(); ++y) {
-                    for (int x = hole_left_; x < hole_left_ + width(); ++x) {
-                        step.set(canvas, x, y, hole_);
-                    }
+                    step.set_run(canvas, hole_left_, y, width(), hole_);
                 }
                 for (int y = y_first; y <= y_last; ++y) {
                     for (int x = x_first; x <= x_last; ++x) {
@@ -205,9 +226,7 @@ bool SelectTool::wipe(Canvas& canvas, Colour fill, Step* wiped) {
     Step& step = wiped != nullptr ? *wiped : unrecorded;
     if (had_selection && !floating()) {
         for (int y = top(); y < top() + height(); ++y) {
-            for (int x = left(); x < left() + width(); ++x) {
-                step.set(canvas, x, y, fill);
-            }
+            step.set_run(canvas, left(), y, width(), fill);
         }
     } else if (had_selection && holed_) {
         // The lifted pixels go back where they came from first, so that the
@@ -219,9 +238,7 @@ bool SelectTool::wipe(Canvas& canvas, Colour fill, Step* wiped) {
             }
         }
         for (int y = hole_top_; y < hole_top_ + height(); ++y) {
-            for (int x = hole_left_; x < hole_left_ + width(); ++x) {
-                step.set(canvas, x, y, hole_);
-            }
+            step.set_run(canvas, hole_left_, y, width(), hole_);
         }
     }
     forget();

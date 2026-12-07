@@ -50,4 +50,21 @@ std::uint32_t adler32(const std::uint8_t* data, std::size_t size, std::uint32_t 
     return (b << 16) | a;
 }
 
+std::uint32_t adler32_repeated(std::uint8_t byte, std::size_t count, std::uint32_t so_far) {
+    constexpr std::uint64_t kModulus = 65521;
+    const std::uint64_t a = so_far & 0xFFFF;
+    const std::uint64_t b = so_far >> 16;
+    // The first sum grows by the byte each time, and the second by the first:
+    // after n bytes that is a + n * byte, and b + n * a + byte * (1 + 2 + ... + n).
+    // Everything is reduced before it is multiplied, so nothing overflows.
+    const std::uint64_t n = count % kModulus;
+    // 1 + 2 + ... + n is n * (n + 1) / 2; the even one of the two is halved first.
+    const std::uint64_t half = (count % 2 == 0 ? count / 2 : count / 2 + 1) % kModulus;
+    const std::uint64_t other = (count % 2 == 0 ? count + 1 : count) % kModulus;
+    const std::uint64_t triangle = half * other % kModulus;
+    const std::uint64_t new_a = (a + n * byte) % kModulus;
+    const std::uint64_t new_b = (b + n * a + byte * triangle) % kModulus;
+    return static_cast<std::uint32_t>((new_b << 16) | new_a);
+}
+
 }  // namespace minipaint

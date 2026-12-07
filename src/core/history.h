@@ -17,7 +17,9 @@ namespace minipaint {
 // little more than its pixels' old colours. Undoing trades those colours for
 // the ones on the canvas, so an undone step holds what it drew instead, and
 // redoing trades them back. Either way it holds one colour for each pixel it
-// changed.
+// changed, with one exception that makes large flat areas cheap: a stretch of
+// a row that was all one colour and was set to one colour with set_run is
+// kept as that single colour, however long it is.
 //
 // Size: the old size, the new one, the colour new area was filled with, and
 // the pixels that were cropped off.
@@ -27,6 +29,19 @@ public:
     // Outside the canvas nothing happens.
     void set(Canvas& canvas, int x, int y, Colour colour);
 
+    // Sets `length` pixels of row y, from column x rightwards, to one colour.
+    // The outcome is the same as calling set for each of them, on the canvas
+    // and for undo, redo and empty, but it takes far less time and, where the
+    // pixels were of one colour, far less memory. The part of the run outside
+    // the canvas is skipped.
+    void set_run(Canvas& canvas, int x, int y, int length, Colour colour);
+
+    // Sets the pixel at (x, y), and the pixels after it on its row for as far
+    // as they have exactly its colour, to one colour: the stretch is found
+    // and set in one go. Returns how many pixels the stretch has, whether or
+    // not that changed them, and 0 when (x, y) is outside the canvas.
+    int set_stretch(Canvas& canvas, int x, int y, Colour colour);
+
     // Changes the canvas's size as Canvas::resize does, remembering the old
     // size and what is cropped off. For a step that has set no pixels. When
     // the canvas already has that size, nothing happens.
@@ -34,6 +49,10 @@ public:
 
     // True when nothing was changed.
     bool empty() const { return runs_.empty() && !resized_; }
+
+    // How many colours the step holds, which is what it takes in memory:
+    // four bytes each.
+    std::size_t colours_held() const { return other_.size() + cropped_.size(); }
 
     // Puts every changed pixel back as it was, or gives the canvas back its
     // old size with the cropped pixels in place. The canvas must be as the
@@ -45,13 +64,24 @@ public:
 
 private:
     // `length` pixels of row y, from column x rightwards. No canvas is wider
-    // or higher than Canvas::kMaxSize, so all three fit.
+    // or higher than Canvas::kMaxSize, so all three fit. A run holds one
+    // colour for each of its pixels, or, when `solid`, one colour for all of
+    // them: they were all that colour and were all set to one colour.
     struct Run {
         std::uint16_t x;
         std::uint16_t y;
-        std::uint16_t length;
+        std::uint16_t length : 15;
+        std::uint16_t solid : 1;
+
+        // How many colours the run holds.
+        std::size_t held() const { return solid != 0 ? 1 : length; }
     };
 
+    // A stretch of one colour is kept as a solid run from this length on.
+    // Shorter than this, a run of its own saves nothing over the colours.
+    static constexpr int kShortestSolidRun = 4;
+
+    void remember(int x, int y, int length, Colour before);
     void swap_run(Canvas& canvas, const Run& run, std::size_t first);
 
     // Calls visit(x, y) for every pixel the old size has and the new one has
@@ -66,8 +96,8 @@ private:
     }
 
     std::vector<Run> runs_;
-    // For the pixels of every run, run after run: what they were before the
-    // step or, once it is undone, what it made them.
+    // The colours the runs hold, run after run: what their pixels were before
+    // the step or, once it is undone, what it made them.
     std::vector<Colour> other_;
 
     bool resized_ = false;

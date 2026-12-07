@@ -6,6 +6,7 @@
 #include "core/checksum.h"
 
 using minipaint::adler32;
+using minipaint::adler32_repeated;
 using minipaint::crc32;
 
 static const std::uint8_t* bytes(const char* text) {
@@ -118,6 +119,37 @@ static void adler32_can_be_worked_out_in_pieces() {
     CHECK(adler32(data.data(), 0, whole) == whole);
 }
 
+static void adler32_of_one_byte_many_times_needs_no_bytes() {
+    // The same as going through that many bytes, from the start of a stream or part-way.
+    const std::vector<std::uint8_t> before = noise(1234, 9);
+    const std::uint32_t part_way = adler32(before.data(), before.size());
+    for (const int count : {0, 1, 2, 3, 255, 5551, 5552, 5553, 65520, 65521, 65522, 131042, 1000003}) {
+        for (const int value : {0, 1, 2, 127, 254, 255}) {
+            const std::vector<std::uint8_t> bytes(static_cast<std::size_t>(count), static_cast<std::uint8_t>(value));
+            const std::uint8_t byte = static_cast<std::uint8_t>(value);
+            CHECK(adler32_repeated(byte, bytes.size()) == adler32(bytes.data(), bytes.size()));
+            CHECK(adler32_repeated(byte, bytes.size(), part_way) == adler32(bytes.data(), bytes.size(), part_way));
+            CHECK(adler32_repeated(byte, bytes.size(), 0xFFF0FFF0u) == adler32(bytes.data(), bytes.size(), 0xFFF0FFF0u));
+        }
+    }
+    CHECK(adler32_repeated(0, 0) == 1);
+    CHECK(adler32_repeated('a', 1) == 0x00620062u);
+
+    // Counts too large to try with real bytes: taking them in two parts must
+    // give what taking them at once does, right up to the largest count.
+    const std::size_t largest = static_cast<std::size_t>(-1);
+    for (const std::size_t count : {std::size_t{5000000000}, std::size_t{1} << 40, largest - 1, largest}) {
+        for (const std::size_t first : {std::size_t{1}, std::size_t{65521}, count / 2, count - 7}) {
+            for (const std::uint8_t byte : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{255}}) {
+                const std::uint32_t in_two = adler32_repeated(byte, count - first, adler32_repeated(byte, first, part_way));
+                CHECK(adler32_repeated(byte, count, part_way) == in_two);
+            }
+        }
+    }
+    // 65521 of anything brings the first sum back to where it was.
+    CHECK((adler32_repeated(200, 65521, part_way) & 0xFFFF) == (part_way & 0xFFFF));
+}
+
 int main() {
     crc32_gives_the_published_values();
     crc32_matches_the_definition_on_long_input();
@@ -125,5 +157,6 @@ int main() {
     adler32_gives_the_published_values();
     adler32_matches_the_definition_on_long_input();
     adler32_can_be_worked_out_in_pieces();
+    adler32_of_one_byte_many_times_needs_no_bytes();
     return check_result();
 }

@@ -1,6 +1,7 @@
 #include "core/history.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace minipaint {
@@ -9,17 +10,76 @@ void Step::set(Canvas& canvas, int x, int y, Colour colour) {
     if (!canvas.contains(x, y)) {
         return;
     }
-    const Colour before = canvas.get(x, y);
-    if (before == colour) {
+    Colour& pixel = canvas.row(y)[x];
+    if (pixel == colour) {
         return;
     }
-    if (!runs_.empty() && runs_.back().y == y && runs_.back().x + runs_.back().length == x) {
+    if (!runs_.empty() && runs_.back().solid == 0 && runs_.back().y == y &&
+        runs_.back().x + runs_.back().length == x) {
         ++runs_.back().length;
     } else {
-        runs_.push_back({static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y), 1});
+        runs_.push_back({static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y), 1, 0});
     }
-    other_.push_back(before);
-    canvas.set(x, y, colour);
+    other_.push_back(pixel);
+    pixel = colour;
+}
+
+void Step::set_run(Canvas& canvas, int x, int y, int length, Colour colour) {
+    // One past the run's last column, which may be far outside the canvas.
+    const long long stop = static_cast<long long>(x) + length;
+    if (y < 0 || y >= canvas.height() || length <= 0 || x >= canvas.width() || stop <= 0) {
+        return;
+    }
+    const int end = static_cast<int>(std::min<long long>(stop, canvas.width()));
+    x = std::max(x, 0);
+    // The run is taken apart into stretches of one colour. Those that already
+    // have the new colour do not change, and are not remembered.
+    Colour* const row = canvas.row(y);
+    int from = x;
+    while (from < end) {
+        const Colour before = row[from];
+        const int to = from + count_leading(row + from, end - from, before);
+        if (before != colour) {
+            remember(from, y, to - from, before);
+        }
+        from = to;
+    }
+    std::fill(row + x, row + end, colour);
+}
+
+int Step::set_stretch(Canvas& canvas, int x, int y, Colour colour) {
+    if (!canvas.contains(x, y)) {
+        return 0;
+    }
+    Colour* const pixels = canvas.row(y) + x;
+    const Colour before = pixels[0];
+    const int length = count_leading(pixels, canvas.width() - x, before);
+    if (before != colour) {
+        remember(x, y, length, before);
+        std::fill(pixels, pixels + length, colour);
+    }
+    return length;
+}
+
+// Keeps the colour that `length` pixels of row y, from column x rightwards,
+// all have, just before they are changed.
+void Step::remember(int x, int y, int length, Colour before) {
+    if (length >= kShortestSolidRun) {
+        runs_.push_back({static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y),
+                         static_cast<std::uint16_t>(length), 1});
+        other_.push_back(before);
+        return;
+    }
+    if (!runs_.empty() && runs_.back().solid == 0 && runs_.back().y == y &&
+        runs_.back().x + runs_.back().length == x) {
+        runs_.back().length = static_cast<std::uint16_t>(runs_.back().length + length);
+    } else {
+        runs_.push_back({static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y),
+                         static_cast<std::uint16_t>(length), 0});
+    }
+    for (int i = 0; i < length; ++i) {
+        other_.push_back(before);
+    }
 }
 
 void Step::resize(Canvas& canvas, int width, int height, Colour fill) {
@@ -41,13 +101,20 @@ void Step::resize(Canvas& canvas, int width, int height, Colour fill) {
     canvas.resize(width, height, fill);
 }
 
-// Trades the colours held for one run with those on the canvas.
+// Trades the colours held for one run with those on the canvas. A solid
+// run's pixels all have one colour whenever it is traded: undo and redo take
+// the runs in an order that leaves them as the run itself last left them.
 void Step::swap_run(Canvas& canvas, const Run& run, std::size_t first) {
-    for (int i = 0; i < run.length; ++i) {
-        Colour& held = other_[first + static_cast<std::size_t>(i)];
-        const Colour shown = canvas.get(run.x + i, run.y);
-        canvas.set(run.x + i, run.y, held);
-        held = shown;
+    if (run.y >= canvas.height() || run.x + run.length > canvas.width()) {
+        return;
+    }
+    Colour* const pixels = canvas.row(run.y) + run.x;
+    if (run.solid != 0) {
+        const Colour shown = pixels[0];
+        std::fill(pixels, pixels + run.length, other_[first]);
+        other_[first] = shown;
+    } else {
+        std::swap_ranges(pixels, pixels + run.length, other_.begin() + static_cast<std::ptrdiff_t>(first));
     }
 }
 
@@ -63,7 +130,7 @@ void Step::undo(Canvas& canvas) {
     // Latest first, so a pixel changed twice ends up as it was before the first change.
     std::size_t first = other_.size();
     for (auto run = runs_.rbegin(); run != runs_.rend(); ++run) {
-        first -= run->length;
+        first -= run->held();
         swap_run(canvas, *run, first);
     }
 }
@@ -77,7 +144,7 @@ void Step::redo(Canvas& canvas) {
     std::size_t first = 0;
     for (const Run& run : runs_) {
         swap_run(canvas, run, first);
-        first += run.length;
+        first += run.held();
     }
 }
 

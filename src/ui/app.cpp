@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <utility>
 
+#include "core/draw.h"
+
 namespace minipaint {
 
 App::App(int window_width, int window_height)
@@ -148,6 +150,16 @@ void App::handle(const Event& event) {
                 needs_repaint_ = true;
             }
             break;
+        case Tool::Fill: {
+            // The whole fill happens here, as the button goes down; dragging
+            // and letting go add nothing to it.
+            Step filled = flood_fill(canvas_, canvas_x, canvas_y, colour_of(event.button));
+            if (!filled.empty()) {
+                history_.add(std::move(filled));
+                needs_repaint_ = true;
+            }
+            break;
+        }
         }
         break;
     }
@@ -178,6 +190,8 @@ void App::handle(const Event& event) {
             if (select_.drag(canvas_, canvas_x, canvas_y)) {
                 needs_repaint_ = true;
             }
+            break;
+        case Tool::Fill:
             break;
         }
         break;
@@ -219,6 +233,8 @@ void App::handle(const Event& event) {
                 needs_repaint_ = true;
             }
             select_.release();
+            break;
+        case Tool::Fill:
             break;
         }
         press_ = Press::None;

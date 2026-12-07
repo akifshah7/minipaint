@@ -5,6 +5,7 @@
 
 #include "core/canvas.h"
 #include "core/colour.h"
+#include "core/history.h"
 
 namespace minipaint {
 
@@ -188,5 +189,15 @@ void walk_filled_ellipse(int x0, int y0, int x1, int y1, Plot plot) {
 
 // Sets every pixel walk_line visits. Parts outside the canvas are skipped.
 void draw_line(Canvas& canvas, int x0, int y0, int x1, int y1, Colour colour);
+
+// Flood fill. The area is the pixel at (x, y) and every pixel of exactly its
+// colour, all four channels alike, that can be reached from it by going left,
+// right, up or down through such pixels. Corners do not connect: a diagonal
+// line one pixel wide holds the fill in. Every pixel of the area is set to
+// `colour`, and the change is handed back as one undo step.
+//
+// Nothing happens, and the step is empty, when (x, y) is outside the canvas
+// or already has that colour.
+Step flood_fill(Canvas& canvas, int x, int y, Colour colour);
 
 }  // namespace minipaint

@@ -120,6 +120,26 @@ constexpr Icon kSelectIcon = {
     "................",
 };
 
+// A tipped bucket with paint running out of it.
+constexpr Icon kFillIcon = {
+    "................",
+    "......##........",
+    ".....#.##.......",
+    "....#...##......",
+    "...#.....##.....",
+    "..#.......##....",
+    ".#.........##...",
+    "#############...",
+    ".###########.##.",
+    "..#########..##.",
+    "...#######...##.",
+    "....#####....##.",
+    ".....###.....##.",
+    "......#......##.",
+    "..............#.",
+    "................",
+};
+
 constexpr Icon kFilledRectangleIcon = {
     "................",
     "................",
@@ -153,6 +173,8 @@ const Icon& icon_of(Tool tool) {
         return kEllipseIcon;
     case Tool::Select:
         return kSelectIcon;
+    case Tool::Fill:
+        return kFillIcon;
     }
     return kPencilIcon;
 }

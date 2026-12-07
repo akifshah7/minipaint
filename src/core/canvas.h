@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <vector>
 
 #include "core/colour.h"
@@ -25,6 +26,14 @@ public:
     // Outside the canvas, get returns kTransparent and set does nothing.
     Colour get(int x, int y) const;
     void set(int x, int y, Colour colour);
+
+    // The pixels of row y, left to right, width() of them, for work on many
+    // pixels at once. Nothing is checked: y must be a row of the canvas. The
+    // pointer is good until the canvas is resized.
+    Colour* row(int y) { return pixels_.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width_); }
+    const Colour* row(int y) const {
+        return pixels_.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width_);
+    }
 
     // Changes the size, keeping the top-left corner in place. Pixels that still
     // fit are kept, the rest are cropped off, and new area gets `fill`.

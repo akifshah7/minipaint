@@ -254,7 +254,7 @@ static void what_the_compressor_writes_comes_back() {
 
     // Lengths around the sizes the compressor works in: its window, the
     // largest stored block, its buffer.
-    for (const int around : {32768, 65536, 131072}) {
+    for (const int around : {32768, 65536, 131072, 524288}) {
         for (int size = around - 2; size <= around + 2; ++size) {
             const Bytes random = noise(static_cast<std::size_t>(size), 3);
             CHECK(decompresses_to(zlib_compress(random.data(), random.size()), random));
@@ -283,6 +283,38 @@ static void what_the_compressor_writes_comes_back() {
     for (const Bytes& data : inputs) {
         CHECK(decompresses_to(zlib_compress(data.data(), data.size()), data));
     }
+
+    // Stretches of one byte, which the compressor goes through without
+    // looking at each place: of every length around its longest copy, 258
+    // bytes, and multiples of that, each followed by a few other bytes; then
+    // very long ones. Written both as bytes and as "this byte, so many times".
+    Bytes stretches;
+    Bytes as_repeats;
+    {
+        minipaint::Deflater deflater(as_repeats);
+        const Bytes between = noise(4096, 12);
+        std::size_t used = 0;
+        const auto stretch = [&](std::size_t size, std::uint8_t value) {
+            stretches.insert(stretches.end(), size, value);
+            deflater.write_repeated(value, size);
+            const std::size_t others = between[used] % 4;
+            stretches.insert(stretches.end(), between.begin() + static_cast<std::ptrdiff_t>(used),
+                             between.begin() + static_cast<std::ptrdiff_t>(used + others));
+            deflater.write(between.data() + used, others);
+            used += 4;
+        };
+        for (std::size_t copies = 1; copies <= 5; ++copies) {
+            for (std::size_t size = 258 * copies - 5; size <= 258 * copies + 7; ++size) {
+                stretch(size, static_cast<std::uint8_t>(size % 3 == 0 ? 0 : size % 3 == 1 ? 0xFF : size));
+            }
+        }
+        for (const std::size_t size : {1u, 2u, 3u, 4u, 40000u, 524288u, 1500000u, 77u, 600000u}) {
+            stretch(size, static_cast<std::uint8_t>(size % 2 == 0 ? 0 : 0xFF));
+        }
+        deflater.finish();
+    }
+    CHECK(decompresses_to(zlib_compress(stretches.data(), stretches.size()), stretches));
+    CHECK(decompresses_to(as_repeats, stretches));
 }
 
 static void stream_can_come_in_pieces() {

@@ -26,6 +26,7 @@ using minipaint::Colour;
 using minipaint::crc32;
 using minipaint::encode_png;
 using minipaint::kTransparent;
+using minipaint::kWhite;
 using minipaint::save_png;
 
 using Bytes = std::vector<std::uint8_t>;
@@ -212,6 +213,73 @@ static void rows_are_filtered_to_leave_the_smallest_numbers() {
     CHECK(pixel_checksum(ramp) == adler32(steps.data(), steps.size()));
 }
 
+// Rows that repeat the one above are not tried against every filter: they
+// are known to come out as zeros. The filter each gets must still be the one
+// the trying-out would have picked.
+static void rows_like_the_one_above_get_the_filter_they_would_have_got() {
+    const int width = 53;
+    const std::size_t row_size = 1 + 4 * static_cast<std::size_t>(width);
+    const Colour red{255, 0, 0, 255};
+    // What each row is: w for all white, z for all zeros, r for white with one
+    // red pixel, and = for the same as the row above.
+    const std::string rows = "zz=w==z=r==w=zr=wr=w";
+    const int height = static_cast<int>(rows.size());
+    Canvas canvas(width, height);
+    Bytes expected(row_size * rows.size(), 0);
+    char above = 'z';  // above the first row there is nothing, which counts as zeros
+    for (int y = 0; y < height; ++y) {
+        const char kind = rows[static_cast<std::size_t>(y)] == '=' ? above : rows[static_cast<std::size_t>(y)];
+        for (int x = 0; x < width; ++x) {
+            canvas.set(x, y, kind == 'z' ? kTransparent : kind == 'r' && x == 20 ? red : kWhite);
+        }
+        std::uint8_t* out = expected.data() + row_size * static_cast<std::size_t>(y);
+        if (kind == 'z') {
+            // All zeros as it is: filter 0, whatever is above.
+        } else if (kind == above) {
+            out[0] = 2;  // the row above takes all of it away
+        } else if (kind == 'w' && above == 'r') {
+            // White under white with a red pixel: told from above, only the
+            // pixel under the red one is left, as white minus red.
+            out[0] = 2;
+            out[1 + 4 * 20 + 1] = 0xFF;
+            out[1 + 4 * 20 + 2] = 0xFF;
+        } else if (kind == 'w') {
+            // White under zeros, told from the left: only the first pixel is left.
+            out[0] = 1;
+            out[1] = out[2] = out[3] = out[4] = 0xFF;
+        } else if (above == 'w') {
+            // Red on white, under white: told from above, only the red pixel
+            // is left, as red minus white.
+            out[0] = 2;
+            out[1 + 4 * 20 + 1] = 1;
+            out[1 + 4 * 20 + 2] = 1;
+        } else {
+            // Red on white, under zeros: told from the left, the first pixel
+            // is left, and the red one and the one after it as differences.
+            out[0] = 1;
+            out[1] = out[2] = out[3] = out[4] = 0xFF;
+            out[1 + 4 * 20 + 1] = 1;
+            out[1 + 4 * 20 + 2] = 1;
+            out[1 + 4 * 21 + 1] = 0xFF;
+            out[1 + 4 * 21 + 2] = 0xFF;
+        }
+        above = kind;
+    }
+    CHECK(pixel_checksum(canvas) == adler32(expected.data(), expected.size()));
+
+    // And the picture comes back as it was.
+    const Bytes file = minipaint::encode_png(canvas);
+    Canvas back(1, 1);
+    std::string error;
+    CHECK(minipaint::decode_png(file.data(), file.size(), back, error));
+    CHECK(back.width() == width && back.height() == height);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            CHECK(back.get(x, y) == canvas.get(x, y));
+        }
+    }
+}
+
 static void blank_canvas_makes_a_small_file() {
     // 1.2 million bytes of white.
     CHECK(encode_png(Canvas()).size() < 3000);
@@ -286,6 +354,7 @@ int main(int argc, char** argv) {
     one_transparent_pixel_is_the_well_known_smallest_file();
     file_is_signature_then_header_pixels_and_end();
     rows_are_filtered_to_leave_the_smallest_numbers();
+    rows_like_the_one_above_get_the_filter_they_would_have_got();
     blank_canvas_makes_a_small_file();
     same_picture_gives_the_same_file();
     save_writes_the_encoded_bytes(work);

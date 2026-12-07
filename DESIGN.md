@@ -48,7 +48,7 @@ One rule keeps this from spreading into every tool: **tools replace pixels, they
 - **Eraser** paints the secondary colour, as in Paint. With the transparent swatch as secondary, it erases to transparent.
 - **Canvas growth** and **the hole left by moving a selection** are filled with the secondary colour.
 - **Pencil, brush, line and shapes** set pixels to the chosen colour, alpha included.
-- **Fill** compares all four channels.
+- **Fill** compares all four channels, exactly: the area is the clicked pixel and every pixel of the same colour joined to it left, right, up or down. Corners do not join, as in Paint, so a diagonal line one pixel wide holds a fill in.
 - **Eyedropper** picks up alpha along with the colour.
 - **Pasting or moving a selection** replaces what is underneath, transparent parts included. A see-through mode, like Paint's "transparent selection" toggle, can come later.
 - **A new canvas** starts opaque white, so the program behaves like Paint until a transparent file is opened or the transparent swatch is picked.

@@ -33,6 +33,9 @@
 #   filled_ellipse  with the filled style chosen, the ellipse tool shows and draws a solid
 #               ellipse; the rectangle tool has the same style; and the ellipse goes back
 #               to outlines when the outline style is chosen again
+#   fill        with the bucket, a click inside a rectangle outline fills just the inside with
+#               the primary colour, a right click outside it fills all around it with the
+#               secondary colour, and Ctrl+Z takes back one fill at a time
 #   select      with the select tool, a held drag shows only a dashed outline around the box to
 #               where the mouse is now; letting go keeps it, a click or another tool drops it,
 #               and the picture is never changed
@@ -87,14 +90,16 @@ ellipse_button="18 146"
 ellipse_face="6 134"
 select_button="18 178"
 select_face="6 166"
+fill_button="18 210"
+fill_face="6 198"
 # The two style buttons below the tool buttons, which are there while the rectangle tool
 # or the ellipse tool is selected.
-outline_style_button="18 217"
-filled_style_button="18 249"
-outline_style_face="6 205"
-filled_style_face="6 237"
+outline_style_button="18 249"
+filled_style_button="18 281"
+outline_style_face="6 237"
+filled_style_face="6 269"
 # A spot on the frame of the first style button: toolbox grey when the style buttons are away.
-style_frame="4 203"
+style_frame="4 235"
 
 # What minipaint is started with: nothing, or the name of a picture.
 case "$check" in
@@ -237,7 +242,7 @@ colours_are() {
 # only_selected <face>: that tool button has the white face of the current tool, and no other has.
 only_selected() {
     for face in "$pencil_face" "$eyedropper_face" "$line_face" "$rectangle_face" "$ellipse_face" \
-        "$select_face"; do
+        "$select_face" "$fill_face"; do
         if [ "$face" = "$1" ]; then
             [ "$(pixel $face)" = "#FFFFFF" ] || return 1
         else
@@ -296,6 +301,44 @@ select_is_selected() {
     xwd -silent -id "$window" -out "$work/window.xwd" || return 1
     only_selected "$select_face" || return 1
     [ "$(pixel $style_frame)" = "#C0C0C0" ] || return 1 # no style buttons for the select tool
+}
+
+fill_is_selected() {
+    xwd -silent -id "$window" -out "$work/window.xwd" || return 1
+    only_selected "$fill_face" || return 1
+    [ "$(pixel $style_frame)" = "#C0C0C0" ] || return 1 # no style buttons for the bucket
+}
+
+# A black rectangle outline with corners at canvas 100,100 and 299,249, and nothing else.
+fill_box_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 299 249)" = "#000000" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "696" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306504" ] || return 1
+}
+
+# The inside of the box is red, right up to the outline, and nothing outside it is.
+fill_inside_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 101 101)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixel 298 248)" = "#FF0000" ] || return 1
+    [ "$(canvas_pixels '#FF0000')" = "29304" ] || return 1 # 198 x 148
+    [ "$(canvas_pixels '#000000')" = "696" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "277200" ] || return 1
+    only_selected "$fill_face" || return 1
+}
+
+# All around the box is blue, out to the canvas's corners; the box and its inside are as they were.
+fill_outside_looks_right() {
+    frame_looks_right || return 1
+    [ "$(canvas_pixel 0 0)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 639 479)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 640 479)" = "#808080" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "277200" ] || return 1
+    [ "$(canvas_pixels '#FF0000')" = "29304" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "696" ] || return 1
+    only_selected "$fill_face" || return 1
 }
 
 startup_looks_right() {
@@ -1281,6 +1324,23 @@ filled_ellipse)
     wait_until ellipse_outline_is_selected "a click on the outline style button did not select it"
     drag 3 300 200 150 100
     wait_until filled_ellipse_then_outline_looks_right "after going back to the outline style, an outline was not drawn"
+    ;;
+fill)
+    click 1 $rectangle_button
+    drag 1 100 100 299 249
+    wait_until fill_box_looks_right "a rectangle outline could not be drawn for the bucket to fill"
+    click 1 $red_swatch
+    click 1 $fill_button
+    wait_until fill_is_selected "a click on the bucket button did not select it"
+    click 1 $((200 + canvas_left)) $((170 + canvas_top))
+    wait_until fill_inside_looks_right "a click with the bucket inside the box did not fill just the inside with red"
+    click 3 $blue_swatch
+    click 3 $((50 + canvas_left)) $((50 + canvas_top))
+    wait_until fill_outside_looks_right "a right click with the bucket outside the box did not fill all around it with blue"
+    xdotool key ctrl+z
+    wait_until fill_inside_looks_right "Ctrl+Z did not take back the fill around the box and leave the one inside it"
+    xdotool key ctrl+z
+    wait_until fill_box_looks_right "a second Ctrl+Z did not take back the fill inside the box"
     ;;
 select)
     click 1 $select_button

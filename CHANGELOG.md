@@ -1,5 +1,220 @@
 # Changelog
 
+## 2026-12-07: end of the speed round
+
+Later the same day as the faster PNG saving below. Nothing in the program changes in this entry. It closes the round about speed on big pictures, which is the four entries below: the optimised build, the flood fill, the faster undo recording and the faster PNG saving. All the tests were run again, `FEATURES.md` was brought up to date, and opening was timed so that what is still slow is written down with numbers.
+
+### Where the round ends
+
+Each time is from the entry that measured it, on this machine with the optimised build.
+
+| On a blank canvas | At the start of the round | Now |
+| --- | --- | --- |
+| Filled rectangle over the whole of 4000 × 4000 | 2.1 s | 0.012 s |
+| Fill with the bucket over the whole of 4000 × 4000 | there was no bucket; 0.23 s when it was first built | 0.013 s |
+| 8192 × 8192 to the bytes of a PNG file | 13 s | 0.066 s |
+| Those bytes back to a canvas | 4.9 s | 1.6 s, from the optimised build alone |
+
+### Checked
+
+- **All forty-nine tests pass** with the normal build, after building everything again from nothing: `ctest --test-dir build`. Nothing was failing, so nothing had to be fixed.
+- **The twenty-two test programs also pass in an unoptimised build with the address and undefined-behaviour checkers.** In that build the smoke checks that open a window fail, every one for the same reason: when the program quits, the leak checker reports 1032 bytes that the D-Bus library kept after SDL started it. None of it is minipaint's memory. With the leak check turned off (`ASAN_OPTIONS=detect_leaks=0`) all twenty-seven smoke checks pass in that build too. The normal build has no checkers and is not affected.
+
+### Decided
+
+- **The compressor keeps looking as hard as it does.** It tries up to 128 earlier places for every byte. Fewer would save a picture with grain in it faster and make its file a few per cent larger; that is left as it is for now.
+
+### Changed
+
+- `FEATURES.md`: the one entry under "Found while building" about very large pictures is now three, one for each thing that is still slow, each with its numbers: opening, saving a picture with grain in it, and a fill of an area in very many short pieces. The boxes for the flood fill and the optimised build were ticked in their own rounds; no other box has become true since.
+
+### Measured
+
+Opening had only been timed once, for the largest blank canvas. Each time here is the middle of three to nine runs, from the bytes of the file to the canvas, with every pixel compared afterwards.
+
+| Picture | Open | Of which decompressing |
+| --- | --- | --- |
+| Blank, 640 × 480 | 7 ms | 3.5 ms |
+| Blank, 4000 × 4000 | 376 ms | 187 ms |
+| Blank, 8192 × 8192 | 1610 ms | 969 ms |
+| Smooth colour with grain in the low three bits, 2048 × 2048 | 191 ms | 103 ms |
+
+- The rest of each time is undoing the row filters and putting the pixels on the canvas.
+- Opening the largest blank canvas now takes over twenty times as long as saving it.
+
+### Found, not done yet
+
+All three are in `FEATURES.md` under "Found while building", and no item is planned for any of them yet.
+
+- **Opening a very large picture takes over a second:** 1.6 seconds for the largest blank canvas, and about 3 for a picture of that size with grain in it, going by the 2048 × 2048 one.
+- **A picture with grain in it saves slowly:** 4.7 seconds at 2048 × 2048, over a minute at the largest size.
+- **A fill of an area in very many short pieces** takes up to 0.44 seconds at 4000 × 4000, for a comb of teeth one pixel wide.
+
+## 2026-12-07: faster PNG saving
+
+Later the same day as the faster undo recording below. Turning the largest blank canvas, 8192 × 8192, into a PNG file took about 2 seconds and now takes about 0.07. A flat drawing of that size with shapes all over it went from 3.5 seconds to 0.55. Every file comes out exactly as before, byte for byte: nothing was traded for the speed. A picture with grain in it, such as a photograph, saves no faster.
+
+### Changed
+
+- **A row that repeats the one above is not tried against the filters.** It is known to come out as all zeros, with filter 2, or with filter 0 when the row itself is all zeros, which is what trying all five would have picked. In a blank canvas that is every row but the first.
+- **Rows are read where they are.** A canvas row is already four bytes a pixel in the file's order, so the writer filters it straight from the canvas, with `Canvas::row`, and no longer copies it out a pixel at a time.
+- **The filters are quicker.** Each has a loop of its own with no choice inside it. The last and slowest, the one that goes by left, above and above-left, works in 16-bit numbers, and the sum that says how well a filter fits is added up in blocks of 256 bytes.
+- **The compressor goes through a stretch of one byte without looking at each place.** In a long stretch, such as the zeros a flat part of a picture becomes, it always found the same thing: the longest copy there is, from one byte back, over and over. It now writes those copies one after another and notes afterwards what it would have noted on the way. Inside any other copy from one byte back it also notes the places in one go.
+- **`Deflater::write_repeated`** takes "this byte, so many times" in place of the bytes, and **`adler32_repeated`** works out their checksum from the count alone. The PNG writer uses them for the rows of zeros.
+- **Looking for how long a copy is** goes eight bytes at a time.
+- **The compressor's buffer** is 512 KB, four times what it was, so that what it keeps is moved a quarter as often.
+- **Tests.** In `deflate`: stretches of every length around 258 bytes and its multiples, with echoes after them that are only compressed right if every place in the stretch was noted, cut up in twenty ways; `write_repeated` against `write`; and the streams for three such inputs pinned by size and CRC to what the compressor wrote before this change. In `inflate`: the same kinds of stretches come back as they were. In `checksum`: `adler32_repeated` against `adler32`, and counts up to the largest there is. In `png`: which filter rows that repeat the one above get. All forty-nine pass, and the core and app tests also pass built with the address and undefined-behaviour checkers.
+
+### Checked
+
+- **The files are the same as before.** The compressor and the PNG writer were run side by side with the ones in the last commit on 9,700 made-up inputs of about 4 GB in all and 9,700 made-up pictures: stretches of every length, noise, copies, rows that repeat and rows that do not, written whole, in uneven pieces and as repeats. Every stream and every file matched byte for byte. Deliberate mistakes in each of the short cuts were caught by this, and are caught by the tests that stay.
+
+### Measured
+
+Each is the middle of three to fifteen runs on this machine, with the optimised build, from canvas to the bytes of the file. "Before" is the faster undo recording round below. The files have the same size before and after.
+
+| Picture | Before | Now | File |
+| --- | --- | --- | --- |
+| Blank, 8192 × 8192 | 2015 ms | 66 ms | 268 KB |
+| Blank, 4000 × 4000 | 482 ms | 20 ms | 70 KB |
+| Blank, 640 × 640 | 14 ms | 2.5 ms | 3 KB |
+| All transparent, 2048 × 2048 | 100 ms | 4 ms | 16 KB |
+| 300 boxes, outlines and diagonals in six colours, 8192 × 8192 | 3525 ms | 549 ms | 417 KB |
+| The same kind, 2048 × 2048 | 222 ms | 43 ms | 48 KB |
+| Smooth colour gradient, 2048 × 2048 | 270 ms | 112 ms | 101 KB |
+| Smooth colour with grain in the low three bits, 2048 × 2048 | 4742 ms | 4702 ms | 7.4 MB |
+| Noise in every colour byte, 2048 × 2048 | 2988 ms | 2588 ms | 12.1 MB |
+
+- A real save of the largest blank canvas to a file with `save_png` takes 64 ms, and the file reads back with every pixel white.
+- Of the 66 ms, about 40 is reading the 256 MB of pixels once to see that each row repeats the one above.
+- For scale, zlib at its usual setting takes 2.7 seconds on the grainy picture's filtered bytes and makes a file of the same size as ours. zlib is used for nothing in the program; it was only run beside it.
+
+### Found, not done yet
+
+- **A picture with grain saves as slowly as before.** Nearly all the time is the compressor trying up to 128 earlier places for every byte and finding little. Trying 32 saves the grainy picture in 1.7 seconds and makes its file 2.6% larger; trying 8 takes 0.7 seconds and 7% more. A flat drawing's file hardly changes either way. That trades size for time, so it is left to be decided. In `FEATURES.md` under "Found while building".
+- **Opening is untouched:** about 1.5 seconds for the largest blank canvas.
+- The `deflate` test program takes about 4 seconds now, and about 15 built with the checkers. Most of it is the case that cuts the input up, which has more inputs and more ways of cutting than it had.
+
+## 2026-12-07: faster undo recording
+
+Later the same day as the flood fill below. Filling the whole of a blank 4000 × 4000 canvas with the bucket took 0.23 seconds, nearly all of it spent remembering each pixel for undo. It now takes about 0.013 seconds, and what it remembers takes about 40 KB instead of 64 MB. Filled rectangles and ellipses, the Delete key and the hole a moved selection leaves are recorded the same way and gain as much. Nothing changes in what any of them draws or in what Ctrl+Z and Ctrl+Y do.
+
+### Changed
+
+- **A step can set a run of a row at once.** `Step::set_run` sets a stretch of one row to one colour and `Step::set_stretch` sets a pixel and everything of its colour after it on the row. Both leave the canvas, undo, redo and `empty` exactly as setting the same pixels one by one would.
+- **A flat stretch is remembered as one colour.** Where four or more pixels in a row had the same colour and are set to one colour, the step keeps that colour once, not once a pixel. Undo and redo put such a stretch back in one go. Pixels that differ from their neighbours are kept one by one, as before, and so is everything set with `Step::set`.
+- **The canvas hands out its rows.** `Canvas::row` gives the pixels of a row directly, with nothing checked, for code that has already made sure where it is. The steps, undo and redo, and the fill use it in place of one checked call for each pixel.
+- **Looking along a row goes sixteen pixels at a time.** `count_leading` in `src/core/colour.h` counts how far a colour goes on; the fill and the steps use it.
+- **The fill** finds and sets each stretch in one pass over it, with `set_stretch`.
+- **Filled rectangles and ellipses, the Delete key and the hole of a moved selection** set their rows with `set_run`. Outlines, lines, the pencil and the landing of a moved selection still set single pixels; those are a little faster too, by way of `Canvas::row`.
+- **Tests.** Seven new cases in the `history` test program: runs cut off at the canvas edges with lengths up to the largest number there is, runs over flat and busy rows, how many colours a step holds, runs and single pixels over each other, and 2000 random steps made of runs, stretches and single pixels compared with the same changes made pixel by pixel, undo and redo included. Two new cases in `canvas`, for `count_leading` at every length up to 70 and for `Canvas::row`. The tests that were there pass unchanged, and the core and app tests also pass built with the address and undefined-behaviour checkers. All forty-nine run with `ctest --test-dir build`.
+- `FEATURES.md`: the two entries under "Found while building" about very large pictures and about undo memory give the new times and sizes, and the note on how a step is stored mentions the flat stretch.
+
+### Measured
+
+Each is the middle of nine runs on this machine, with the optimised build, through the app's events with no window. "Before" is the flood fill round below.
+
+| Whole of a blank 4000 × 4000 canvas | Before | Now |
+| --- | --- | --- |
+| Fill with the bucket | 230 ms | 13 ms |
+| Ctrl+Z of the fill | 66 ms | 8 ms |
+| Ctrl+Y of it | 64 ms | 8 ms |
+| Filled rectangle, when the button comes up | 195 ms | 12 ms |
+| Ctrl+Z of the rectangle | 65 ms | 8 ms |
+| What the fill's step holds for undo | 64 MB of colours | 16 KB of colours, 24 KB of runs |
+
+- A filled ellipse and a delete over the same canvas also take 12 to 13 ms now, and 7 to 8 to undo; they were not timed before.
+- The whole of a blank 8192 × 8192 canvas fills in 53 ms and comes back in 31.
+- 13 ms is close to what the machine can do with one core: reading 64 MB of pixels once to see that they are the old colour and writing them once takes about 12 ms here by itself.
+- Fills of awkward 4000 × 4000 pictures, where the area is in very many short pieces, timed once or twice each: a dot on every other pixel of every other row 0.36 seconds before and about 0.21 now, level stripes with one gap each 0.18 and 0.04, 30% of the pixels black at random 0.49 and about 0.35, and a comb of one-pixel teeth 0.44 and about 0.44. In the comb the fill runs down columns one pixel wide, a new row for each pixel, and there is nothing flat to gain from.
+
+### Found, not done yet
+
+- The comb above is as slow as it was. Nothing is planned for it.
+- Saving and opening are untouched: about 2 seconds and 1.6 for the largest blank canvas. They are in `FEATURES.md` under "Found while building".
+- A step over a busy picture still holds one colour a pixel, and nothing limits how many steps are kept. Also in `FEATURES.md`.
+
+## 2026-12-07: flood fill
+
+Later the same day as the optimised build below. The toolbox has a seventh tool, the bucket: a click fills the area of one colour under the mouse. Filling the whole of a blank 4000 × 4000 canvas takes about 0.23 seconds.
+
+### Added
+
+- **The bucket.** The last button in the toolbox. A click on the canvas fills the area under the mouse with the primary colour, and a right click fills it with the secondary colour.
+- **The area** is the clicked pixel and every pixel of exactly its colour, alpha included, that is joined to it left, right, up or down. The fill stops wherever another colour begins, and goes through a gap of one pixel. It covers the whole area, the part of a large canvas that is off screen included.
+- **One fill, one step.** Ctrl+Z takes a fill back and Ctrl+Y does it again, in turn with strokes, shapes and the other steps.
+- **Transparent** fills like any other colour, and a transparent area can be filled.
+- **`flood_fill`** in `src/core/draw.h` does the fill and hands back the undo step. It works along rows: each unbroken run of the old colour is filled left to right, and the rows above and below are then searched only where the run touches them.
+- **Tests.** One new test program, `fill`: areas closed off by an outline, a gap, corners, colours one apart in a single channel, shapes the fill has to turn back in, and 3000 scattered pictures compared with a fill done one pixel at a time; then the bucket through the app's events, undo and redo included. One new smoke check, `fill`, fills inside and around a rectangle in the real window and takes both fills back with Ctrl+Z. All forty-nine run with `ctest --test-dir build`.
+- **Screenshots.** `fill-inside-box` and `fill-around-shapes`.
+
+### Decided
+
+- **Corners do not join**, as in Paint: a diagonal line one pixel wide holds a fill in, and each square of a checkerboard is an area of its own.
+- **The match is exact.** A pixel one step away in any one channel is another colour. There is no tolerance setting.
+- **The fill is done when the button goes down.** Dragging and letting go add nothing, and the other button waits until the first is up, as with every tool.
+- **Filling an area with the colour it already has** changes nothing, is not a step and keeps the redo steps.
+- **The bucket goes last in the toolbox**, after the select tool. The two style buttons of the rectangle and the ellipse are one button further down than before.
+- Choosing the bucket puts a moved or pasted selection down first, as choosing any tool does, so a fill never runs under a floating selection.
+- After a pick with the eyedropper, the bucket is handed back to like any other tool.
+
+### Changed
+
+- `tests/smoke.sh`: the positions of the style buttons, which moved down, and the bucket's button among those checked for the white face of the current tool.
+- `README.md`: the bucket, and a fill among the things Ctrl+Z takes back. `DESIGN.md`: what joins an area. `FEATURES.md`: "Flood fill, comparing all four channels" in stage 4 is ticked; the summary, the tool model item and the toolbox item name the bucket; two entries under "Found while building" mention the fill.
+
+### Measured
+
+Each is the middle of several runs on this machine, with the optimised build and no window.
+
+- **Blank 4000 × 4000 canvas, one click:** 0.23 seconds to fill all 16 million pixels, 0.07 to undo and 0.07 to redo. A filled rectangle over the same canvas takes 0.2, so about 0.03 seconds is the fill finding its way and the rest is setting each pixel and remembering it for undo.
+- **Blank 640 × 640 canvas:** 5 ms.
+- **Awkward 4000 × 4000 pictures**, where the area is broken into very many short runs: 0.18 to 0.49 seconds. These were a dot on every other pixel of every other row, a comb of one-pixel teeth, level stripes with one gap each, and 30% of the pixels black at random.
+
+### Found, not done yet
+
+- Most of a large fill's time goes on remembering each pixel for undo, one at a time. A filled shape pays the same. It is in `FEATURES.md` under "Found while building", in the entry about very large pictures.
+- A fill keeps one colour for undo for every pixel it changed: 64 MB for the whole of a 4000 × 4000 canvas. This is the unlimited undo memory already listed in `FEATURES.md`.
+- The bucket has no key; none of the tools has one yet.
+
+## 2026-12-07: optimised build
+
+Later the same day as the bug fixing below, and the first step of making the program faster on big pictures. The build is now optimised unless a build type is asked for. Whole-canvas work is about ten times faster, saving about six times and opening about three times. No code in `src` changed.
+
+### Changed
+
+- **`CMakeLists.txt` asks for an optimised build.** With no build type given, the type is set to CMake's `Release`, which is `-O3 -DNDEBUG` with g++. `cmake -S . -B build -G Ninja` is still the whole command.
+- **A build folder made before this switches over** the next time it is configured, since its build type was empty. A folder configured with a build type keeps it.
+- **`-DCMAKE_BUILD_TYPE=Debug`** on the configure line gives the build as it was, with no optimisation, plus debug information.
+- `README.md`: one line on the above. `FEATURES.md`: "The build is optimised unless asked otherwise" in stage 5 is ticked, and the entry under "Found while building" about slow saving and opening now gives the times that are left.
+
+### Decided
+
+- `Release` rather than `-O2` written into the file: it is what CMake users expect, and the other build types keep working.
+- `-DNDEBUG` changes nothing today. The code has no `assert`, and the tests use their own check macro, which does not look at it.
+
+### Measured
+
+Each is the middle of several runs on this machine, through the app's events or the PNG functions, with no window and no file. "Before" is a `Debug` build of the same code.
+
+| | Before | Now |
+| --- | --- | --- |
+| Filled rectangle over a whole 4000 × 4000 canvas, drawn when the button comes up | 2.1 s | 0.2 s |
+| Ctrl+Z of that rectangle | 0.33 s | 0.07 s |
+| Ctrl+Y of it | 0.32 s | 0.07 s |
+| Painting the 800 × 600 window | 11 ms | 3 ms |
+| Blank 640 × 480 canvas to PNG bytes | 63 ms | 10 ms |
+| Those bytes back to a canvas | 22 ms | 7 ms |
+| Blank 8192 × 8192 canvas to PNG bytes | 13 s | 2.1 s |
+| Those bytes back to a canvas | 4.9 s | 1.6 s |
+
+- All forty-seven tests pass in the optimised build, as they did in the unoptimised one before the change, the twenty-six smoke checks in the real window included. The optimised build compiles with no warnings.
+
+### Found, not done yet
+
+- The times in the "Now" column are what is left to work on. They are in `FEATURES.md` under "Found while building"; no item is planned for them yet.
+- There is no flood fill to time. It is still unticked in stage 4, so the filled rectangle stands in for it above; a flood fill has more to do for each pixel and will take longer.
+
 ## 2026-12-07: first round of bug fixing
 
 Later the same day as undo and redo below. No new features from here on: four things were reported from using the program, and each was reproduced, or tried, before any code was touched. One was a bug and is fixed: after the Delete key, Ctrl+Z did nothing at all. Two were not faults in the program, and one could not be reproduced and waits for the file it was seen with.

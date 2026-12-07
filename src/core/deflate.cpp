@@ -28,8 +28,9 @@ constexpr std::size_t kBlockSymbols = 32768;
 
 // The buffer always keeps the last two windows of input: one for matches to
 // reach back into, and enough for the largest stored block to be written
-// from, which a block of nothing but literals becomes.
-constexpr std::size_t kBufferSize = 4 * kWindow;
+// from, which a block of nothing but literals becomes. It is several times
+// that size, so that what is kept is seldom moved to make room.
+constexpr std::size_t kBufferSize = 16 * kWindow;
 constexpr std::size_t kKeptHistory = 2 * kWindow;
 static_assert(kKeptHistory >= kMaxStored && kMaxStored >= kBlockSymbols);
 
@@ -243,6 +244,20 @@ public:
         }
     }
 
+    void write_repeated(std::uint8_t byte, std::size_t count) {
+        checksum_ = adler32_repeated(byte, count, checksum_);
+        while (count > 0) {
+            if (end_ == kBufferSize) {
+                slide();
+            }
+            const std::size_t taken = std::min(count, kBufferSize - end_);
+            std::memset(buffer_.data() + end_, byte, taken);
+            end_ += taken;
+            count -= taken;
+            find_matches(false);
+        }
+    }
+
     void finish() {
         find_matches(true);
         if (held_back_) {
@@ -298,6 +313,97 @@ private:
         return earlier;
     }
 
+    // Does what remember would for every position from `first` to `last`,
+    // inside a match that reaches back one byte: there all the bytes are the
+    // same, up to the two after `last`, so every three of them have one hash
+    // and each position's earlier place is the position before it. Only the
+    // first has to be looked up; the rest are written straight down. Returns
+    // the position after `last`.
+    std::size_t remember_run(std::size_t first, std::size_t last) {
+        remember(first);
+        const std::uint8_t byte = buffer_[first];
+        const std::size_t hash = ((std::size_t{byte} << 10) ^ (std::size_t{byte} << 5) ^ byte) & (kHashSize - 1);
+        const std::uint64_t end = offset_of(last) + 1;
+        for (std::uint64_t offset = offset_of(first) + 1; offset < end; ++offset) {
+            previous_[offset & (kWindow - 1)] = offset;
+        }
+        head_[hash] = end;
+        return last + 1;
+    }
+
+    // A short cut through a long stretch of one byte, such as the zeros that
+    // a flat part of a picture becomes. It does exactly what find_matches
+    // would do there, position by position, and leaves everything as that
+    // would, only without looking at each position.
+    //
+    // With the byte before the current position repeated for a long way
+    // ahead, find_matches settles into a cycle: the earlier place it tries
+    // first is the position just before, which gives the longest match there
+    // is at once, one byte back; the next position cannot better it; so the
+    // match goes out and the cycle starts again right after it. Every position
+    // passed is remembered, and since every three bytes are the same, each
+    // one's earlier place is the position before it.
+    //
+    // So the matches can go out one after another without any searching, and
+    // the remembering can be done at the end. Of the earlier places, only the
+    // last kMaxChain need writing down: a later search comes into the stretch
+    // at its last position and tries at most that many places.
+    //
+    // Returns false, having done nothing, when the stretch is too short for
+    // this. What is left of a stretch at its end goes the ordinary way.
+    bool take_run() {
+        // Enough input for the ordinary way to have gone through a whole
+        // cycle here with full matches, whether or not more is to come.
+        constexpr std::size_t kCycleInput = kMaxMatch + kMinLookahead;
+        if (held_back_ || position_ == 0 || end_ - position_ < kCycleInput) {
+            return false;
+        }
+        const std::uint8_t* const here = buffer_.data() + position_;
+        const std::uint8_t byte = here[-1];
+        if (here[0] != byte || here[1] != byte || here[2] != byte) {
+            return false;
+        }
+        // How far the byte goes on. A piece of the stretch is all that byte
+        // exactly when it equals the same piece taken one byte earlier, so
+        // the stretch is measured in large pieces first, then small ones,
+        // then single bytes.
+        const std::size_t available = end_ - position_;
+        std::size_t same = 3;
+        for (const std::size_t piece : {std::size_t{1024}, std::size_t{8}}) {
+            while (same + piece <= available && std::memcmp(here + same, here + same - 1, piece) == 0) {
+                same += piece;
+            }
+        }
+        while (same < available && here[same] == byte) {
+            ++same;
+        }
+        // Whole matches only, each with the input after it that a cycle
+        // needs, and with the two bytes after the last one the same as well,
+        // so that every position passed has three of the byte after it.
+        const std::size_t matches = std::min((same - 2) / kMaxMatch, (available - kMinLookahead) / kMaxMatch);
+        if (same < kMaxMatch + 2 || matches == 0) {
+            return false;
+        }
+
+        const std::size_t hash = ((std::size_t{byte} << 10) ^ (std::size_t{byte} << 5) ^ byte) & (kHashSize - 1);
+        for (std::size_t i = 0; i < matches; ++i) {
+            add_match(kMaxMatch, 1);
+            position_ += kMaxMatch;
+            if (symbols_.size() == kBlockSymbols) {
+                end_block(false);
+            }
+        }
+        // The last position passed is now the latest place the three bytes
+        // were seen, and each of the last few has the one before it as its
+        // earlier place.
+        const std::uint64_t last = offset_of(position_ - 1);
+        for (std::uint64_t offset = last + 1 - kMaxChain; offset <= last; ++offset) {
+            previous_[offset & (kWindow - 1)] = offset;
+        }
+        head_[hash] = last + 1;
+        return true;
+    }
+
     // Looks back through the places `candidate` leads to for the longest run
     // of bytes equal to those at the current position. Only a run longer than
     // `length` counts; if one is found, `length` and `distance` are set to it.
@@ -316,7 +422,12 @@ private:
             }
             const std::uint8_t* there = here - back;
             if (there[length] == here[length] && there[0] == here[0]) {
+                // Eight bytes at a time for as long as all eight are equal,
+                // then one by one up to the first that differs.
                 std::size_t same = 0;
+                while (same + 8 <= limit && std::memcmp(there + same, here + same, 8) == 0) {
+                    same += 8;
+                }
                 while (same < limit && there[same] == here[same]) {
                     ++same;
                 }
@@ -348,6 +459,9 @@ private:
     void find_matches(bool to_the_end) {
         const std::size_t needed = to_the_end ? 1 : kMinLookahead;
         while (end_ - position_ >= needed) {
+            if (take_run()) {
+                continue;
+            }
             std::size_t length = held_length_;
             std::size_t distance = 0;
             if (end_ - position_ >= kMinMatch) {
@@ -361,7 +475,11 @@ private:
                 // Nothing longer starts here, so the match found one byte back is used.
                 add_match(held_length_, held_distance_);
                 const std::size_t match_end = position_ - 1 + held_length_;
-                for (std::size_t inside = position_ + 1; inside < match_end; ++inside) {
+                std::size_t inside = position_ + 1;
+                if (held_distance_ == 1 && held_length_ > 2 * kMinMatch) {
+                    inside = remember_run(inside, match_end - kMinMatch);
+                }
+                for (; inside < match_end; ++inside) {
                     if (end_ - inside >= kMinMatch) {
                         remember(inside);
                     }
@@ -606,6 +724,10 @@ Deflater::~Deflater() = default;
 
 void Deflater::write(const std::uint8_t* data, std::size_t size) {
     impl_->write(data, size);
+}
+
+void Deflater::write_repeated(std::uint8_t byte, std::size_t count) {
+    impl_->write_repeated(byte, count);
 }
 
 void Deflater::finish() {

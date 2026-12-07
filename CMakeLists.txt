@@ -4,6 +4,13 @@ project(minipaint VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Optimised unless a build type is asked for: -DCMAKE_BUILD_TYPE=Debug gives a
+# build with no optimisation and with debug information.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Debug, Release, RelWithDebInfo or MinSizeRel" FORCE)
+endif()
+
 add_compile_options(-Wall -Wextra)
 
 # core and ui are never given SDL: the tests link only these two.
@@ -53,6 +60,10 @@ add_test(NAME rectangle COMMAND test_rectangle)
 add_executable(test_ellipse tests/test_ellipse.cpp)
 target_link_libraries(test_ellipse PRIVATE minipaint_ui)
 add_test(NAME ellipse COMMAND test_ellipse)
+
+add_executable(test_fill tests/test_fill.cpp)
+target_link_libraries(test_fill PRIVATE minipaint_ui)
+add_test(NAME fill COMMAND test_fill)
 
 add_executable(test_select tests/test_select.cpp)
 target_link_libraries(test_select PRIVATE minipaint_ui)
@@ -117,7 +128,7 @@ else()
 endif()
 
 if(XVFB_RUN AND XDOTOOL AND XWD AND IM_CONVERT)
-    foreach(check startup pencil undo redo undo_shape undo_resize undo_move undo_delete palette secondary eyedropper line rectangle filled ellipse filled_ellipse select move
+    foreach(check startup pencil undo redo undo_shape undo_resize undo_move undo_delete palette secondary eyedropper line rectangle filled ellipse filled_ellipse fill select move
             delete paste cut edge resize open open_new open_refused)
         add_test(NAME smoke_${check}
                  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.sh ${check}
