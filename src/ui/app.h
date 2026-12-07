@@ -1,0 +1,90 @@
+#pragma once
+
+#include <cstdint>
+
+#include "core/canvas.h"
+#include "core/colour.h"
+#include "core/tools.h"
+#include "ui/event.h"
+#include "ui/palette.h"
+#include "ui/pixels.h"
+#include "ui/resize.h"
+#include "ui/toolbox.h"
+
+namespace minipaint {
+
+class App {
+public:
+    static constexpr int kDefaultWindowWidth = 800;
+    static constexpr int kDefaultWindowHeight = 600;
+
+    // Where the canvas's top-left pixel sits in the window: just right of the toolbox.
+    static constexpr int kCanvasLeft = Toolbox::kWidth + 8;
+    static constexpr int kCanvasTop = 8;
+
+    static constexpr std::uint32_t kWorkspacePixel = 0xFF808080;
+
+    explicit App(int window_width = kDefaultWindowWidth, int window_height = kDefaultWindowHeight);
+
+    void handle(const Event& event);
+
+    // True when the window would look different from the last paint.
+    bool needs_repaint() const { return needs_repaint_; }
+
+    // Sizes `out` to the window and paints everything into it.
+    void paint(PixelBuffer& out);
+
+    int window_width() const { return window_width_; }
+    int window_height() const { return window_height_; }
+
+    // The window row where the palette strip starts; it fills the bottom of the window.
+    // The toolbox fills the left edge above it.
+    int palette_top() const { return window_height_ - Palette::kHeight; }
+
+    // The left mouse button draws with the primary colour, the right with the secondary.
+    Colour primary_colour() const { return primary_; }
+    Colour secondary_colour() const { return secondary_; }
+
+    Tool tool() const { return tool_; }
+
+    // True while the resize handle is being dragged. The canvas keeps its size
+    // until the button is released; until then this is the size it would get.
+    bool resizing() const { return press_ == Press::Resize; }
+    int resize_width() const { return resize_width_; }
+    int resize_height() const { return resize_height_; }
+
+    Canvas& canvas() { return canvas_; }
+    const Canvas& canvas() const { return canvas_; }
+
+private:
+    Colour& colour_of(MouseButton button) { return button == MouseButton::Left ? primary_ : secondary_; }
+    void select_tool(Tool tool);
+    void pick_colour(int canvas_x, int canvas_y);
+    void drag_resize_to(int x, int y);
+
+    // What a held mouse button is doing: nothing, using the current tool on
+    // the canvas, or dragging the resize handle.
+    enum class Press { None, Tool, Resize };
+
+    Canvas canvas_;
+    Pencil pencil_;
+    Colour primary_ = kBlack;
+    Colour secondary_ = kWhite;
+    Tool tool_ = Tool::Pencil;
+    // The tool to go back to once the eyedropper has picked a colour.
+    Tool tool_before_eyedropper_ = Tool::Pencil;
+    // The press in progress and the button that started it. Until that button
+    // goes up, the others do nothing.
+    Press press_ = Press::None;
+    MouseButton pressed_button_ = MouseButton::Left;
+    // Where on the handle it was grabbed, so the canvas corner does not jump to the mouse.
+    int resize_grab_x_ = 0;
+    int resize_grab_y_ = 0;
+    int resize_width_ = 0;
+    int resize_height_ = 0;
+    int window_width_;
+    int window_height_;
+    bool needs_repaint_ = true;
+};
+
+}  // namespace minipaint

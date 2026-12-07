@@ -1,6 +1,6 @@
 # minipaint design
 
-Decisions made before any code was written. Nothing here is built yet.
+Decisions made before any code was written. `FEATURES.md` shows which parts are built.
 
 minipaint is a small pixel paint program in the spirit of MS Paint. It keeps the part of Paint that is about pushing hard-edged pixels on one bitmap, and leaves out what needs text, native dialogs or a second file format.
 
@@ -9,9 +9,9 @@ Three facts about the machine drive many of the choices (see `LIBRARIES.md`): SD
 ## What is in
 
 - **One flat bitmap.** No layers and no anti-aliasing. Every tool sets whole pixels, which keeps fill and every other tool exact and checkable pixel by pixel.
-- **Drawing tools:** pencil, brush in a few sizes, eraser, line, rectangle, ellipse (outline or filled), flood fill, eyedropper. All follow the same press / drag / release model.
+- **Drawing tools:** pencil, brush in a few sizes, eraser, line, rectangle, ellipse (outline or filled), flood fill, eyedropper. All follow the same press / drag / release model. After one pick the eyedropper hands back to the tool used before it.
 - **Two colours.** The left mouse button draws with the primary colour, the right with the secondary.
-- **A fixed palette strip**, including a transparent swatch. Together with the eyedropper it replaces a colour editing dialog.
+- **A fixed palette strip**, including a transparent swatch. Together with the eyedropper it replaces a colour editing dialog. For now it holds 16 classic colours plus transparent. A left click on a swatch sets the primary colour, a right click the secondary; they start as black and white.
 - **Integer zoom**, with a pixel grid at high zoom.
 - **Undo and redo**, many levels.
 - **Rectangular selection** with move, copy and paste inside the program, plus flip and 90° rotate. Built second, after the drawing tools.
@@ -37,7 +37,7 @@ Three facts about the machine drive many of the choices (see `LIBRARIES.md`): SD
 - The grips snap to whole canvas pixels when zoomed in.
 - A resize is an undoable step. It remembers the old size and any pixels that were cropped off.
 - The largest canvas is 8192 × 8192, so a wild drag cannot exhaust memory.
-- The start-up size is only a default, or the size of the opened file.
+- A new canvas is 640 × 480. That is only a default; an opened file gives the canvas its own size.
 
 ## Transparency
 
@@ -82,6 +82,7 @@ Three folders, with SDL confined to the smallest. The file names are a proposal.
 ```
 src/
   core/    the picture: no window, no input, no SDL
+    colour       red, green, blue, alpha
     canvas       pixel grid, get/set, resize
     draw         line, rectangle, ellipse, brush stamp, flood fill
     tools        each tool as press / drag / release in canvas coordinates
@@ -89,8 +90,11 @@ src/
     document     canvas + history + selection + the two colours
     png, inflate, deflate
   ui/      the window's contents: still no SDL
+    event        our own input event types
+    pixels       the window pixel buffer, filling it, the checkerboard blend
     view         zoom, scroll, screen-to-canvas coordinates
-    toolbox, palette, resize handles
+    toolbox, palette
+    resize       the resize handles and the dotted outline
     app          takes input events, updates the document, paints the whole window into a pixel buffer
   sdl/     the only code that includes SDL
     main         opens the window, translates SDL events into ours, copies the pixel buffer to the screen
@@ -109,9 +113,8 @@ tests/     small plain programs, one per area
 
 ## Still open
 
-- **Default size of a new canvas.**
 - **How undo stores its steps**, and whether there is a limit on levels or memory.
-- **The palette colours and the keyboard shortcuts.**
+- **The keyboard shortcuts.**
 - **Closing with unsaved changes:** whether to warn, and how, given there are no dialogs.
 
 The build order is in `FEATURES.md`.
