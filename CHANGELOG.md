@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-12-07: first round of bug fixing
+
+Later the same day as undo and redo below. No new features from here on: four things were reported from using the program, and each was reproduced, or tried, before any code was touched. One was a bug and is fixed: after the Delete key, Ctrl+Z did nothing at all. Two were not faults in the program, and one could not be reproduced and waits for the file it was seen with.
+
+### Fixed
+
+- **Ctrl+Z after Delete.** Deleting the selection with the Delete key made the program forget every undo step, so neither the delete nor the strokes drawn before it could be taken back. A delete is now an undo step like the others: Ctrl+Z brings back what was wiped from the selected box, pressed again it goes on to the steps from before the delete, and Ctrl+Y deletes again.
+- **Delete on moved pixels.** When the selection had been moved and still floated, the Delete key threw its pixels away for good. Ctrl+Z now puts them back where they were lifted from and closes the hole, as it does for a move.
+
+### Decided
+
+- A delete is one step: for a box that was not moved, the pixels the fill changed; for moved pixels that were thrown away, the hole they left. The move that came before the Delete key is not a step of its own, so one Ctrl+Z takes back both.
+- Taking back a delete does not mark the box again, as taking back a move does not.
+- A delete that changes no pixel, such as a white box wiped to white, is not a step and keeps the redo steps. One that changes any discards them, as drawing does.
+- Throwing away a pasted block with the Delete key is not a step: the block was never on the canvas. The paste before it has already forgotten the steps.
+- Redoing a delete of moved pixels makes the hole again in the colour it had, whatever the secondary colour is by then.
+- Ctrl+X and Ctrl+V are left as they were. They still forget the steps, and come next.
+
+### Looked into, nothing to fix
+
+- **An ellipse dragged from bottom-right to top-left looked a pixel off against the same box dragged the other way.** Not reproduced. With the same two corner pixels the ellipse is identical whichever corner the drag starts from: in the real window for six boxes, outline and filled, and again for six drawn with hand-like drags and Ctrl+Z between; and through the app's events for every box from 1 × 1 to 24 × 24 from all four corners, and for 700 more with the preview compared as well. The shape tool keeps only the two corners, and the ellipse sorts them before it chooses a pixel. Two drags by hand rarely end on the same pixel: one column's difference at a corner moves 120 of the 464 outline pixels of a 200 × 120 ellipse.
+- **A selection dragged half off the left edge, let go and dragged back had lost the half that was outside.** Not reproduced when the second drag starts on the part of the box that still shows: the box came back whole in the real window, wherever the button was let go, and in 4000 random versions through the app's events. What happened was a click on the toolbox, where the mouse ends up after such a drag: it chooses a tool, which puts the selection down, and the overhang is cropped off. Ctrl+Z brings the pixels back whole.
+
+### Reported, not reproduced yet
+
+- **A PNG icon with a transparent background opened with the see-through parts solid black.** Every see-through file that could be made here opens with those parts shown over the checkerboard: seven icon-like files in the real window, as RGBA, palette and greyscale with alpha, and 720 files in those formats whose pixels were compared with what ImageMagick reads. Black on screen means the canvas holds opaque black, which a file with no alpha and a black background would give. The icon itself is needed to say more. Note that see-through parts are shown over a checkerboard, as `DESIGN.md` says, not as white, which is what Paint shows.
+
+### Changed
+
+- `SelectTool::wipe` can hand back the delete as a step, as `drop` does for a move. Ctrl+X calls it without one.
+- **Tests.** The `undo` test program has five new cases for the delete and keeps the two that say a cut forgets the steps; `delete` has one for the step a wipe records. One new smoke check, `undo_delete`, presses Delete, Ctrl+Z and Ctrl+Y in the real window, over a box that was not moved and one that was. All forty-seven run with `ctest --test-dir build`.
+- `README.md`: a delete is named among the things Ctrl+Z takes back, and what cannot be undone is a cut or a paste.
+- `FEATURES.md`: "Every selection action is undoable" in stage 9 is split in three: a move as one undo step and a delete as one undo step, both ticked, and "A cut and a paste are undo steps", unticked. The summary at the top, the undo item of stage 3 and the entries in "Found while building" about what cannot be undone now say a cut and a paste. Two new entries there, for the gaps below.
+
+### Found, not done yet
+
+All three are also in `FEATURES.md`.
+
+- Undo and redo still stop at the last cut or paste of the selection.
+- The same box cannot be dragged out twice by hand, because nothing shows which canvas pixel the mouse is on. Zoom and the pixel grid of stage 6 are what would help.
+- A click on the toolbox puts down a selection that hangs over the left edge, and crops it. Paint does the same when a tool is chosen, so nothing is planned; Ctrl+Z recovers the pixels.
+
 ## 2026-12-07: undo and redo
 
 Later the same day as the selection below. Ctrl+Z takes back the last thing done: a pencil stroke, a line, a rectangle, an ellipse, a resize of the canvas or a move of the selection. Pressed again, it goes back through the ones before, in turn. Ctrl+Y brings back what Ctrl+Z took back. A canvas shrunk by accident no longer loses what was cropped off, and a moved selection can be put back where it was. A delete, a cut and a paste are not undo steps yet.

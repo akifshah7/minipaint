@@ -199,17 +199,33 @@ bool SelectTool::paste(Canvas& canvas, const PixelBlock& block) {
     return true;
 }
 
-bool SelectTool::wipe(Canvas& canvas, Colour fill) {
-    const bool wiped = active();
-    if (wiped && !floating()) {
+bool SelectTool::wipe(Canvas& canvas, Colour fill, Step* wiped) {
+    const bool had_selection = active();
+    Step unrecorded;
+    Step& step = wiped != nullptr ? *wiped : unrecorded;
+    if (had_selection && !floating()) {
         for (int y = top(); y < top() + height(); ++y) {
             for (int x = left(); x < left() + width(); ++x) {
-                canvas.set(x, y, fill);
+                step.set(canvas, x, y, fill);
+            }
+        }
+    } else if (had_selection && holed_) {
+        // The lifted pixels go back where they came from first, so that the
+        // step sees the canvas as it was before the lift. Then the hole is
+        // made again through the step.
+        for (int y = 0; y < height(); ++y) {
+            for (int x = 0; x < width(); ++x) {
+                canvas.set(hole_left_ + x, hole_top_ + y, lifted(left() + x, top() + y));
+            }
+        }
+        for (int y = hole_top_; y < hole_top_ + height(); ++y) {
+            for (int x = hole_left_; x < hole_left_ + width(); ++x) {
+                step.set(canvas, x, y, hole_);
             }
         }
     }
     forget();
-    return wiped;
+    return had_selection;
 }
 
 // Leaves no selection, no drag and no floating pixels.

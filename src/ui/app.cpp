@@ -229,12 +229,16 @@ void App::handle(const Event& event) {
             break;
         }
         switch (event.key) {
-        case Key::Delete:
-            if (select_.wipe(canvas_, secondary_)) {
-                history_.clear();
+        case Key::Delete: {
+            // One undo step: the fill of the box, or, when moved pixels are
+            // thrown away, the hole they left.
+            Step wiped;
+            if (select_.wipe(canvas_, secondary_, &wiped)) {
+                history_.add(std::move(wiped));
                 needs_repaint_ = true;
             }
             break;
+        }
         case Key::C:
             if (event.ctrl) {
                 select_.copy(canvas_, clipboard_);

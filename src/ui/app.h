@@ -76,11 +76,12 @@ public:
     // How many steps Ctrl+Z can take back, the latest first, and how many
     // Ctrl+Y can then bring back, the one undone last first. A pencil stroke
     // is a step, and so are a drawn line, rectangle or ellipse, a resize of
-    // the canvas, and a move of the selection, from when its pixels are
-    // lifted to when they are put down. A new step brings the redo steps to
-    // zero. Nothing else is a step yet, so any other change to the picture
-    // brings both to zero: a step from before it could be neither taken back
-    // nor done again correctly.
+    // the canvas, a move of the selection, from when its pixels are lifted
+    // to when they are put down, and a delete of the selection with the
+    // Delete key. A new step brings the redo steps to zero. Nothing else is
+    // a step yet, so any other change to the picture, which is a cut or a
+    // paste, brings both to zero: a step from before it could be neither
+    // taken back nor done again correctly.
     //
     // While moved pixels float, their move is not among these steps yet.
     // Ctrl+Z then puts them down and takes the move back, and Ctrl+Y does

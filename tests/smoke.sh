@@ -16,6 +16,8 @@
 #               stroke that was cropped off; Ctrl+Y crops it again
 #   undo_move   Ctrl+Z puts a moved selection's pixels back where they were and fills the hole,
 #               while they still float and after they are put down; Ctrl+Y moves them again
+#   undo_delete Ctrl+Z brings back what the Delete key wiped from a selected box, and the moved
+#               pixels it threw away, and then goes on to what was drawn before; Ctrl+Y deletes again
 #   palette     after a click on the red swatch, the same drag leaves a red diagonal
 #   secondary   after a right click on the blue swatch, a right-button drag leaves a blue
 #               diagonal across a black left-button one
@@ -822,8 +824,8 @@ move_kept_looks_right() {
     pencil_is_selected || return 1
 }
 
-# For the undo_move check, which starts as the move check does. The move is taken back: the
-# block is where it was drawn, there is no hole and no outline.
+# For the undo_move and undo_delete checks, which start as the move check does. The move or
+# the delete is taken back: the block is where it was drawn, there is no hole and no outline.
 undo_move_back_looks_right() {
     window_looks_right || return 1
     [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
@@ -1127,6 +1129,34 @@ undo_move)
     wait_until undo_move_back_looks_right "Ctrl+Z did not take back a move of two drags that had been put down"
     xdotool key ctrl+z
     wait_until undo_all_taken_back_looks_right "a second Ctrl+Z did not take back the rectangle drawn before the move"
+    ;;
+undo_delete)
+    click 3 $blue_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    drag 1 80 80 219 169
+    wait_until move_marked_looks_right "a box could not be marked around a drawn block"
+    xdotool key Delete
+    wait_until delete_wiped_looks_right "the Delete key did not fill the selected box with blue and drop the selection"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not bring back what the Delete key wiped"
+    xdotool key ctrl+y
+    wait_until delete_wiped_looks_right "Ctrl+Y did not delete the box again"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not take back the delete that Ctrl+Y brought back"
+    drag 1 80 80 219 169
+    drag 1 150 120 330 250
+    wait_until move_on_looks_right "the box could not be moved"
+    xdotool key Delete
+    wait_until delete_wiped_looks_right "the Delete key did not throw the moved pixels away and leave their hole"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not put the moved pixels that the Delete key threw away back where they were"
+    xdotool key ctrl+z
+    wait_until undo_all_taken_back_looks_right "a second Ctrl+Z did not take back the rectangle drawn before the delete"
     ;;
 undo_shape)
     drag 1 50 50 350 350

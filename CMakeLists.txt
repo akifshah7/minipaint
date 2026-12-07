@@ -117,7 +117,7 @@ else()
 endif()
 
 if(XVFB_RUN AND XDOTOOL AND XWD AND IM_CONVERT)
-    foreach(check startup pencil undo redo undo_shape undo_resize undo_move palette secondary eyedropper line rectangle filled ellipse filled_ellipse select move
+    foreach(check startup pencil undo redo undo_shape undo_resize undo_move undo_delete palette secondary eyedropper line rectangle filled ellipse filled_ellipse select move
             delete paste cut edge resize open open_new open_refused)
         add_test(NAME smoke_${check}
                  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.sh ${check}

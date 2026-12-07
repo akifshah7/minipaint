@@ -193,7 +193,14 @@ public:
     // The box's pixels on the canvas are set to `fill`. When the selection
     // floats, its pixels are not on the canvas: they are thrown away, and what
     // is under them is left as it is. Returns true when there was a selection.
-    bool wipe(Canvas& canvas, Colour fill);
+    //
+    // With `wiped` given, the delete is recorded there as one undo step: the
+    // box's pixels that the fill changed, or, for pixels that were lifted off
+    // the canvas, the hole they left. Undoing it leaves the canvas as it was
+    // before the box was deleted, or before it was moved. A fill that changes
+    // nothing records nothing, and neither does throwing a pasted block away:
+    // it was never on the canvas.
+    bool wipe(Canvas& canvas, Colour fill, Step* wiped = nullptr);
 
     // True between press and release.
     bool dragging() const { return drag_ != Drag::None; }

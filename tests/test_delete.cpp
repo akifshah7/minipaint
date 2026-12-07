@@ -17,6 +17,7 @@ using minipaint::MouseButton;
 using minipaint::Palette;
 using minipaint::PixelBuffer;
 using minipaint::SelectTool;
+using minipaint::Step;
 using minipaint::Tool;
 using minipaint::Toolbox;
 
@@ -180,6 +181,81 @@ static void wipe_throws_floating_pixels_away() {
     fill_box(holed, 60, 60, 20, 20, kBlue);
     CHECK(select.wipe(canvas, kRed));
     CHECK(!select.dragging());
+    CHECK(same_pixels(canvas, holed));
+}
+
+// The step a wipe records takes the delete back and does it again, and the
+// canvas ends up the same with or without one.
+static void wipe_records_the_delete_as_one_step() {
+    Canvas canvas(100, 80);
+    fill_with_pattern(canvas);
+    const Canvas picture = canvas;
+
+    // A box that was not moved: the step is the fill.
+    SelectTool select;
+    select.press(canvas, 10, 20, kBlue);
+    select.drag(canvas, 29, 39);
+    select.release();
+    Step filled;
+    CHECK(select.wipe(canvas, kRed, &filled));
+    CHECK(!filled.empty());
+    Canvas wiped = picture;
+    fill_box(wiped, 10, 20, 20, 20, kRed);
+    for (int round = 0; round < 2; ++round) {
+        CHECK(same_pixels(canvas, wiped));
+        filled.undo(canvas);
+        CHECK(same_pixels(canvas, picture));
+        filled.redo(canvas);
+    }
+    CHECK(same_pixels(canvas, wiped));
+
+    // Filled with what it already has, nothing changes and nothing is recorded.
+    select.press(canvas, 12, 22, kBlue);
+    select.drag(canvas, 25, 35);
+    select.release();
+    Step same;
+    CHECK(select.wipe(canvas, kRed, &same));
+    CHECK(same.empty());
+    CHECK(same_pixels(canvas, wiped));
+
+    // With nothing selected, nothing is recorded either.
+    CHECK(!select.wipe(canvas, kBlue, &same));
+    CHECK(same.empty());
+
+    // Moved pixels thrown away, here hanging over the edge: the step is the
+    // hole, in the colour it was given, and undoing it puts them back where
+    // they were lifted from.
+    canvas = picture;
+    select.press(canvas, 60, 50, kBlue);
+    select.drag(canvas, 79, 69);
+    select.release();
+    select.press(canvas, 70, 60, kBlue);
+    select.drag(canvas, 0, 0);
+    select.release();
+    CHECK(select.lifted_off_canvas());
+    Step thrown;
+    CHECK(select.wipe(canvas, kRed, &thrown));
+    CHECK(!thrown.empty());
+    CHECK(!select.active());
+    Canvas holed = picture;
+    fill_box(holed, 60, 50, 20, 20, kBlue);
+    for (int round = 0; round < 2; ++round) {
+        CHECK(same_pixels(canvas, holed));
+        thrown.undo(canvas);
+        CHECK(same_pixels(canvas, picture));
+        thrown.redo(canvas);
+    }
+    CHECK(same_pixels(canvas, holed));
+
+    // A pasted block was never on the canvas: throwing it away records nothing.
+    minipaint::PixelBlock block;
+    block.width = 4;
+    block.height = 3;
+    block.pixels.assign(12, kRed);
+    CHECK(select.paste(canvas, block));
+    Step pasted;
+    CHECK(select.wipe(canvas, kRed, &pasted));
+    CHECK(pasted.empty());
     CHECK(same_pixels(canvas, holed));
 }
 
@@ -386,6 +462,7 @@ static void delete_waits_while_a_mouse_button_is_held() {
 int main() {
     wipe_fills_the_box_and_drops_the_selection();
     wipe_throws_floating_pixels_away();
+    wipe_records_the_delete_as_one_step();
     delete_wipes_the_box_to_the_secondary_colour();
     delete_uses_the_secondary_colour_of_the_moment();
     delete_without_a_selection_does_nothing();
