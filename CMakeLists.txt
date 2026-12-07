@@ -50,6 +50,22 @@ add_executable(test_ellipse tests/test_ellipse.cpp)
 target_link_libraries(test_ellipse PRIVATE minipaint_ui)
 add_test(NAME ellipse COMMAND test_ellipse)
 
+add_executable(test_select tests/test_select.cpp)
+target_link_libraries(test_select PRIVATE minipaint_ui)
+add_test(NAME select COMMAND test_select)
+
+add_executable(test_move tests/test_move.cpp)
+target_link_libraries(test_move PRIVATE minipaint_ui)
+add_test(NAME move COMMAND test_move)
+
+add_executable(test_delete tests/test_delete.cpp)
+target_link_libraries(test_delete PRIVATE minipaint_ui)
+add_test(NAME delete COMMAND test_delete)
+
+add_executable(test_clipboard tests/test_clipboard.cpp)
+target_link_libraries(test_clipboard PRIVATE minipaint_ui)
+add_test(NAME clipboard COMMAND test_clipboard)
+
 add_executable(test_resize tests/test_resize.cpp)
 target_link_libraries(test_resize PRIVATE minipaint_ui)
 add_test(NAME resize COMMAND test_resize)
@@ -93,8 +109,8 @@ else()
 endif()
 
 if(XVFB_RUN AND XDOTOOL AND XWD AND IM_CONVERT)
-    foreach(check startup pencil palette secondary eyedropper line rectangle filled ellipse filled_ellipse edge resize
-            open open_new open_refused)
+    foreach(check startup pencil palette secondary eyedropper line rectangle filled ellipse filled_ellipse select move
+            delete paste cut edge resize open open_new open_refused)
         add_test(NAME smoke_${check}
                  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.sh ${check}
                          $<TARGET_FILE:minipaint> ${CMAKE_CURRENT_BINARY_DIR}/smoke_${check})

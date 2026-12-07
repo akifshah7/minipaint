@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
+#include <vector>
 
 #include "core/canvas.h"
 #include "core/colour.h"
@@ -8,7 +10,7 @@
 
 namespace minipaint {
 
-enum class Tool { Pencil, Eyedropper, Line, Rectangle, Ellipse };
+enum class Tool { Pencil, Eyedropper, Line, Rectangle, Ellipse, Select };
 
 // Freehand one-pixel line. Positions are canvas coordinates and may lie outside the canvas.
 class Pencil {
@@ -114,6 +116,115 @@ private:
     int end_x_ = 0;
     int end_y_ = 0;
     Colour colour_;
+};
+
+// A block of pixels held apart from the canvas, row by row: what was copied.
+struct PixelBlock {
+    int width = 0;
+    int height = 0;
+    std::vector<Colour> pixels;
+
+    bool empty() const { return pixels.empty(); }
+};
+
+// The rectangular selection: a box of canvas pixels dragged out from where the
+// button went down to where the mouse is now, both of those pixels included.
+// It stays after release, until it is dropped. While both ends are on one pixel
+// there is no selection, so a click without a drag leaves none.
+//
+// A drag that starts inside the box moves it. The first such move lifts the
+// box's pixels off the canvas, leaving a hole of one colour; from then on they
+// float: they belong to the selection, not to the canvas, and can be moved
+// again and again without disturbing what they pass over. Dropping the
+// selection puts them down where they are, replacing what is underneath.
+//
+// A pasted block is a floating selection from the start, with no hole: it
+// came from nowhere on the canvas.
+//
+// A box being dragged out never reaches outside the canvas: both ends are held
+// to its edges. A floating one may hang over an edge, as far as the pixel it
+// was grabbed by can go and still be on the canvas. What hangs over is kept
+// while it floats and lost when it is dropped.
+class SelectTool {
+public:
+    // Outside the selection, or with none: drops it and starts dragging out a
+    // new one. Returns true when there was one to drop. Inside the selection:
+    // takes hold of it there, to move it; nothing changes until it is dragged,
+    // and false is returned. `hole` is what the place it is lifted from is
+    // filled with.
+    bool press(Canvas& canvas, int x, int y, Colour hole);
+
+    // Moves the far corner of a box being dragged out, or the whole of a box
+    // being moved. Returns true when that changed the selection. Does nothing
+    // unless pressed.
+    bool drag(Canvas& canvas, int x, int y);
+
+    // Ends the drag; the selection stays as it is, still floating if it was.
+    void release() { drag_ = Drag::None; }
+
+    // Drops the selection, and ends a drag: floating pixels are put down on
+    // the canvas. Returns true when there was a selection to drop.
+    bool drop(Canvas& canvas);
+
+    // Copies what is selected into `block`: the box's pixels on the canvas,
+    // or the floating ones, those hanging over the edge included. Nothing
+    // else changes. Returns false, leaving `block` alone, when there is no
+    // selection.
+    bool copy(const Canvas& canvas, PixelBlock& block) const;
+
+    // Drops the selection, then makes a new, floating one of a copied block,
+    // with its top-left pixel on the canvas's. The canvas is not changed
+    // until that one is dropped in turn. Returns false, doing nothing, when
+    // the block is empty.
+    bool paste(Canvas& canvas, const PixelBlock& block);
+
+    // Deletes what is selected, then drops the selection and ends a drag.
+    // The box's pixels on the canvas are set to `fill`. When the selection
+    // floats, its pixels are not on the canvas: they are thrown away, and what
+    // is under them is left as it is. Returns true when there was a selection.
+    bool wipe(Canvas& canvas, Colour fill);
+
+    // True between press and release.
+    bool dragging() const { return drag_ != Drag::None; }
+
+    // True when there is a selection; the box below is then the selected
+    // pixels, in canvas coordinates.
+    bool active() const { return start_x_ != end_x_ || start_y_ != end_y_; }
+    int left() const { return std::min(start_x_, end_x_); }
+    int top() const { return std::min(start_y_, end_y_); }
+    int width() const { return std::max(start_x_, end_x_) - left() + 1; }
+    int height() const { return std::max(start_y_, end_y_) - top() + 1; }
+    bool contains(int x, int y) const {
+        return active() && x >= left() && x < left() + width() && y >= top() && y < top() + height();
+    }
+
+    // True once the selection has been moved: its pixels are then held here
+    // and the canvas has what is under them.
+    bool floating() const { return !lifted_.empty(); }
+
+    // The floating pixel at a canvas position inside the box.
+    Colour lifted(int x, int y) const {
+        return lifted_[static_cast<std::size_t>(y - top()) * static_cast<std::size_t>(width()) +
+                       static_cast<std::size_t>(x - left())];
+    }
+
+private:
+    enum class Drag { None, Mark, Move };
+
+    void lift(Canvas& canvas);
+    void forget();
+
+    Drag drag_ = Drag::None;
+    int start_x_ = 0;
+    int start_y_ = 0;
+    int end_x_ = 0;
+    int end_y_ = 0;
+    // During a move: where in the box it is held, measured from its top-left pixel.
+    int grab_x_ = 0;
+    int grab_y_ = 0;
+    Colour hole_;
+    // The floating pixels, row by row, width() by height() of them; empty when nothing floats.
+    std::vector<Colour> lifted_;
 };
 
 }  // namespace minipaint

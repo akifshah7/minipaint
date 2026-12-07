@@ -42,6 +42,25 @@ bool our_button(Uint8 sdl_button, minipaint::MouseButton& button) {
     }
 }
 
+bool our_key(SDL_Keycode sdl_key, minipaint::Key& key) {
+    switch (sdl_key) {
+    case SDLK_DELETE:
+        key = minipaint::Key::Delete;
+        return true;
+    case SDLK_c:
+        key = minipaint::Key::C;
+        return true;
+    case SDLK_v:
+        key = minipaint::Key::V;
+        return true;
+    case SDLK_x:
+        key = minipaint::Key::X;
+        return true;
+    default:
+        return false;
+    }
+}
+
 int fail(const char* what) {
     std::fprintf(stderr, "minipaint: %s: %s\n", what, SDL_GetError());
     SDL_Quit();
@@ -110,6 +129,7 @@ int main(int argc, char** argv) {
         }
         do {
             minipaint::MouseButton button;
+            minipaint::Key key;
             if (event.type == SDL_QUIT) {
                 running = false;
             } else if (event.type == SDL_MOUSEMOTION) {
@@ -118,6 +138,8 @@ int main(int argc, char** argv) {
                 app.handle(minipaint::Event::mouse_down(event.button.x, event.button.y, button));
             } else if (event.type == SDL_MOUSEBUTTONUP && our_button(event.button.button, button)) {
                 app.handle(minipaint::Event::mouse_up(event.button.x, event.button.y, button));
+            } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0 && our_key(event.key.keysym.sym, key)) {
+                app.handle(minipaint::Event::key_down(key, (event.key.keysym.mod & KMOD_CTRL) != 0));
             } else if (event.type == SDL_WINDOWEVENT) {
                 if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                     app.handle(minipaint::Event::window_resized(event.window.data1, event.window.data2));

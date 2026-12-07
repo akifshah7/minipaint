@@ -101,6 +101,25 @@ constexpr Icon kEllipseIcon = {
     "................",
 };
 
+constexpr Icon kSelectIcon = {
+    "................",
+    ".###..####..###.",
+    ".###..####..###.",
+    ".##..........##.",
+    "................",
+    "................",
+    ".##..........##.",
+    ".##..........##.",
+    ".##..........##.",
+    ".##..........##.",
+    "................",
+    "................",
+    ".##..........##.",
+    ".###..####..###.",
+    ".###..####..###.",
+    "................",
+};
+
 constexpr Icon kFilledRectangleIcon = {
     "................",
     "................",
@@ -132,6 +151,8 @@ const Icon& icon_of(Tool tool) {
         return kRectangleIcon;
     case Tool::Ellipse:
         return kEllipseIcon;
+    case Tool::Select:
+        return kSelectIcon;
     }
     return kPencilIcon;
 }

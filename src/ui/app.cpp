@@ -15,6 +15,7 @@ void App::select_tool(Tool tool) {
     if (tool == Tool::Eyedropper) {
         tool_before_eyedropper_ = tool_;
     }
+    select_.drop(canvas_);
     tool_ = tool;
     needs_repaint_ = true;
 }
@@ -127,6 +128,11 @@ void App::handle(const Event& event) {
                          canvas_y, colour_of(event.button));
             needs_repaint_ = true;
             break;
+        case Tool::Select:
+            if (select_.press(canvas_, canvas_x, canvas_y, secondary_)) {
+                needs_repaint_ = true;
+            }
+            break;
         }
         break;
     }
@@ -153,6 +159,11 @@ void App::handle(const Event& event) {
                 needs_repaint_ = true;
             }
             break;
+        case Tool::Select:
+            if (select_.drag(canvas_, canvas_x, canvas_y)) {
+                needs_repaint_ = true;
+            }
+            break;
         }
         break;
     case Event::Type::MouseUp:
@@ -162,6 +173,7 @@ void App::handle(const Event& event) {
         if (press_ == Press::Resize) {
             drag_resize_to(event.x, event.y);
             // New area takes the secondary colour; what no longer fits is cropped off.
+            select_.drop(canvas_);
             canvas_.resize(resize_width_, resize_height_, secondary_);
             needs_repaint_ = true;
             press_ = Press::None;
@@ -184,8 +196,47 @@ void App::handle(const Event& event) {
             shape_.release(canvas_);
             needs_repaint_ = true;
             break;
+        case Tool::Select:
+            if (select_.drag(canvas_, canvas_x, canvas_y)) {
+                needs_repaint_ = true;
+            }
+            select_.release();
+            break;
         }
         press_ = Press::None;
+        break;
+    case Event::Type::KeyDown:
+        // While a mouse button is held, the keys wait, as the other buttons do.
+        if (press_ != Press::None) {
+            break;
+        }
+        switch (event.key) {
+        case Key::Delete:
+            if (select_.wipe(canvas_, secondary_)) {
+                needs_repaint_ = true;
+            }
+            break;
+        case Key::C:
+            if (event.ctrl) {
+                select_.copy(canvas_, clipboard_);
+            }
+            break;
+        case Key::X:
+            // Cut is a copy and then a delete.
+            if (event.ctrl && select_.copy(canvas_, clipboard_)) {
+                select_.wipe(canvas_, secondary_);
+                needs_repaint_ = true;
+            }
+            break;
+        case Key::V:
+            // The pasted block is a selection, so the select tool takes over.
+            if (event.ctrl && !clipboard_.empty()) {
+                select_tool(Tool::Select);
+                select_.paste(canvas_, clipboard_);
+                needs_repaint_ = true;
+            }
+            break;
+        }
         break;
     }
 }
@@ -200,6 +251,29 @@ void App::paint_shape_preview(PixelBuffer& out, int right, int bottom) const {
         out.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(window_width_) +
                    static_cast<std::size_t>(x)] = shown_pixel(shape_.colour(), canvas_x, canvas_y);
     });
+}
+
+// Shows the selection on the part of the canvas that is on screen: its pixels
+// in place of the canvas's when they float, and the dashed outline. `right`
+// and `bottom` are the window column and row where that part ends.
+void App::paint_selection(PixelBuffer& out, int right, int bottom) const {
+    const int left = kCanvasLeft + select_.left();
+    const int top = kCanvasTop + select_.top();
+    if (select_.floating()) {
+        const int x_end = std::min(left + select_.width(), right);
+        const int y_end = std::min(top + select_.height(), bottom);
+        for (int y = std::max(top, kCanvasTop); y < y_end; ++y) {
+            std::uint32_t* row =
+                out.pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(window_width_);
+            for (int x = std::max(left, kCanvasLeft); x < x_end; ++x) {
+                const int canvas_x = x - kCanvasLeft;
+                const int canvas_y = y - kCanvasTop;
+                row[x] = shown_pixel(select_.lifted(canvas_x, canvas_y), canvas_x, canvas_y);
+            }
+        }
+    }
+    SelectionOutline::paint(out, left, top, select_.width(), select_.height(), kCanvasLeft, kCanvasTop, right,
+                            bottom);
 }
 
 void App::paint(PixelBuffer& out) {
@@ -220,6 +294,9 @@ void App::paint(PixelBuffer& out) {
     }
     if (shape_.pending()) {
         paint_shape_preview(out, right, bottom);
+    }
+    if (select_.active()) {
+        paint_selection(out, right, bottom);
     }
 
     ResizeHandle::paint(out, kCanvasLeft + canvas_.width(), kCanvasTop + canvas_.height());

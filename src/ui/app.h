@@ -9,6 +9,7 @@
 #include "ui/palette.h"
 #include "ui/pixels.h"
 #include "ui/resize.h"
+#include "ui/selection.h"
 #include "ui/toolbox.h"
 
 namespace minipaint {
@@ -57,6 +58,19 @@ public:
     int resize_width() const { return resize_width_; }
     int resize_height() const { return resize_height_; }
 
+    // The box dragged out with the select tool, in canvas pixels. It is
+    // dropped when another tool is chosen and when the canvas is resized.
+    // Once it has been moved its pixels float: they are in the selection, not
+    // on the canvas, until it is dropped. The Delete key fills the box with
+    // the secondary colour, or throws floating pixels away, and drops it.
+    const SelectTool& selection() const { return select_; }
+
+    // What Ctrl+C or Ctrl+X copied last: the pixels of the selection there
+    // was then. Ctrl+X also deletes that selection, as the Delete key does.
+    // Ctrl+V pastes it as a floating selection in the canvas's top-left
+    // corner, with the select tool chosen. It is kept until the next copy.
+    const PixelBlock& clipboard() const { return clipboard_; }
+
     Canvas& canvas() { return canvas_; }
     const Canvas& canvas() const { return canvas_; }
 
@@ -66,6 +80,7 @@ private:
     void pick_colour(int canvas_x, int canvas_y);
     void drag_resize_to(int x, int y);
     void paint_shape_preview(PixelBuffer& out, int right, int bottom) const;
+    void paint_selection(PixelBuffer& out, int right, int bottom) const;
 
     // What a held mouse button is doing: nothing, using the current tool on
     // the canvas, or dragging the resize handle.
@@ -74,6 +89,8 @@ private:
     Canvas canvas_;
     Pencil pencil_;
     ShapeTool shape_;
+    SelectTool select_;
+    PixelBlock clipboard_;
     Colour primary_ = kBlack;
     Colour secondary_ = kWhite;
     Tool tool_ = Tool::Pencil;

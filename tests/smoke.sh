@@ -21,6 +21,19 @@
 #   filled_ellipse  with the filled style chosen, the ellipse tool shows and draws a solid
 #               ellipse; the rectangle tool has the same style; and the ellipse goes back
 #               to outlines when the outline style is chosen again
+#   select      with the select tool, a held drag shows only a dashed outline around the box to
+#               where the mouse is now; letting go keeps it, a click or another tool drops it,
+#               and the picture is never changed
+#   move        with the select tool, a drag that starts inside the box carries its pixels with
+#               the mouse and leaves a hole in the secondary colour; a second move leaves no
+#               second hole, and a click outside the box puts the pixels down
+#   delete      with a box selected, the Delete key fills it with the secondary colour and
+#               drops the selection; with a moved box, it throws the moved pixels away
+#   paste       Ctrl+C copies the selected box and Ctrl+V pastes the copy as a floating
+#               selection in the canvas's top-left corner, which can be moved without leaving
+#               a hole; pasting with another tool chooses the select tool
+#   cut         Ctrl+X fills the selected box with the secondary colour and drops the
+#               selection, and Ctrl+V then pastes what was in the box
 #   edge        a drag from the middle of the canvas into the grey beside it is cut off at the canvas edge
 #   resize      dragging the corner handle makes the canvas 700x520, and the new area can be drawn on
 #   open        started with the name of a PNG file, the window shows that picture on a canvas of
@@ -60,14 +73,16 @@ rectangle_button="18 114"
 rectangle_face="6 102"
 ellipse_button="18 146"
 ellipse_face="6 134"
+select_button="18 178"
+select_face="6 166"
 # The two style buttons below the tool buttons, which are there while the rectangle tool
 # or the ellipse tool is selected.
-outline_style_button="18 185"
-filled_style_button="18 217"
-outline_style_face="6 173"
-filled_style_face="6 205"
+outline_style_button="18 217"
+filled_style_button="18 249"
+outline_style_face="6 205"
+filled_style_face="6 237"
 # A spot on the frame of the first style button: toolbox grey when the style buttons are away.
-style_frame="4 171"
+style_frame="4 203"
 
 # What minipaint is started with: nothing, or the name of a picture.
 case "$check" in
@@ -209,7 +224,8 @@ colours_are() {
 
 # only_selected <face>: that tool button has the white face of the current tool, and no other has.
 only_selected() {
-    for face in "$pencil_face" "$eyedropper_face" "$line_face" "$rectangle_face" "$ellipse_face"; do
+    for face in "$pencil_face" "$eyedropper_face" "$line_face" "$rectangle_face" "$ellipse_face" \
+        "$select_face"; do
         if [ "$face" = "$1" ]; then
             [ "$(pixel $face)" = "#FFFFFF" ] || return 1
         else
@@ -262,6 +278,12 @@ ellipse_filled_is_selected() {
     xwd -silent -id "$window" -out "$work/window.xwd" || return 1
     only_selected "$ellipse_face" || return 1
     styles_show '#C0C0C0' '#FFFFFF' || return 1
+}
+
+select_is_selected() {
+    xwd -silent -id "$window" -out "$work/window.xwd" || return 1
+    only_selected "$select_face" || return 1
+    [ "$(pixel $style_frame)" = "#C0C0C0" ] || return 1 # no style buttons for the select tool
 }
 
 startup_looks_right() {
@@ -578,6 +600,289 @@ filled_ellipse_then_outline_looks_right() {
 
 # A drag from canvas 320,240 to 716,292, which is 76 pixels right of the canvas:
 # black on canvas columns 320..639 only, and the grey around the canvas untouched.
+# The select tool with the left button held: pressed at canvas 50,50 and moved to 350,350.
+# The outermost pixels of a 301x301 box show dashes four pixels long, black and white in
+# turn; on the white canvas the black ones are what can be seen. Nothing else is shown.
+select_preview_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 50 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 53 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 54 50)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 57 50)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 58 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 54)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 50 58)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 350 350)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 200 200)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "600" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306600" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then moved back to 250,150, still held, and later let go there: the big outline is
+# gone and that of a 201x101 box is in its place.
+select_smaller_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 50 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 250 50)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 246 150)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 150 100)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 350 350)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "303" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306897" ] || return 1
+    select_is_selected || return 1
+}
+
+# The canvas as it was at the start, with the select tool still selected.
+select_nothing_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "307200" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then a right-button box from 300,200 up and left to 150,100: 151x101.
+select_second_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 300 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 150 200)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 50 50)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "249" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "306951" ] || return 1
+    colours_are '#000000' '#FFFFFF' || return 1
+    select_is_selected || return 1
+}
+
+# The canvas as it was at the start, with the pencil selected again.
+select_dropped_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "307200" ] || return 1
+    pencil_is_selected || return 1
+}
+
+# For the move check: blue is the secondary colour, a solid black block has been drawn
+# from 100,100 to 199,149, and the select tool has marked the 140x90 box from 80,80 to
+# 219,169 around it.
+move_marked_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 199 149)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 219 169)" = "#000000" ] || return 1 # a black dash, on the box's corner
+    [ "$(canvas_pixels '#000000')" = "5225" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "301975" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    select_is_selected || return 1
+}
+
+# Then the left button held: pressed inside the box at 150,120 and moved to 350,270. The
+# box, the block and the white around it are 200 right and 150 down, and all of where the
+# box was is blue.
+move_held_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 80 80)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 150 120)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 219 169)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 300 250)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 399 299)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 285 235)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 280 230)" = "#000000" ] || return 1 # a black dash, on the box's corner
+    [ "$(canvas_pixels '#0000FF')" = "12600" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5227" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "289373" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then moved back to 330,250, still held, and later let go there: the box and the block
+# are 20 further left and up, with nothing left where they were held a moment ago.
+move_on_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 120)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 280 230)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 379 279)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 390 290)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 399 299)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 410 310)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "12600" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5227" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "289373" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then a second move, 20 right and 10 down: the block is from 300,240 to 399,289, and
+# there is still only the one hole.
+move_again_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 120)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 300 240)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 399 289)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 290 235)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 280 220)" = "#000000" ] || return 1 # a black dash, on the box's corner
+    [ "$(canvas_pixels '#0000FF')" = "12600" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5231" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "289369" ] || return 1
+    select_is_selected || return 1
+}
+
+# move_put_down: the block is where it was moved to, the hole is where it came from, and
+# the outline is gone.
+move_put_down() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 80 80)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 219 169)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 300 240)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 399 289)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 280 220)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "12600" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "289600" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+}
+
+move_put_down_looks_right() {
+    move_put_down || return 1
+    select_is_selected || return 1
+}
+
+move_kept_looks_right() {
+    move_put_down || return 1
+    pencil_is_selected || return 1
+}
+
+# For the delete check, which starts as the move check does. After the Delete key: all of
+# the box from 80,80 to 219,169 is blue, the block in it included, and the outline is gone.
+delete_wiped_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 80 80)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 150 120)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 219 169)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 220 169)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 79 80)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "12600" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "0" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "294600" ] || return 1
+    colours_are '#000000' '#0000FF' || return 1
+    select_is_selected || return 1
+}
+
+# Then the 60x60 box from 200,150 to 259,209, which has a corner of the blue in it, moved
+# 200 right and 100 down: it floats there, and where it came from is all blue.
+delete_floating_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 259 209)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 410 260)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 440 290)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 402 250)" = "#000000" ] || return 1 # a black dash, on the box's top edge
+    [ "$(canvas_pixels '#0000FF')" = "16161" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "120" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "290919" ] || return 1
+    select_is_selected || return 1
+}
+
+# After the Delete key again: the floating pixels and the outline are gone, and what is
+# left is the two holes.
+delete_thrown_away_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 259 209)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 410 260)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 402 250)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "15800" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "0" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "291400" ] || return 1
+    select_is_selected || return 1
+}
+
+# For the paste check, which starts as the move check does. After Ctrl+C and Ctrl+V: the
+# block and the box around it are as they were, without the outline, and a copy of the
+# box is in the canvas's top-left corner with the outline around it.
+paste_floating_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 199 149)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 219 169)" = "#FFFFFF" ] || return 1 # where a black dash was
+    [ "$(canvas_pixel 20 20)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 119 69)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 120 69)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 139 89)" = "#000000" ] || return 1 # a black dash, on the box's corner
+    [ "$(canvas_pixels '#000000')" = "10225" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "296975" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then the pasted box dragged from 50,40 to 350,290: it is 300 right and 250 down, and
+# the corner it came from is white again, not blue.
+paste_moved_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 20 20)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixel 320 270)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 419 319)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 300 250)" = "#000000" ] || return 1 # a black dash, on the box's corner
+    [ "$(canvas_pixels '#0000FF')" = "0" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "10227" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "296973" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then a click outside the box: two blocks and no outline.
+paste_put_down_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 320 270)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 300 250)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "10000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "297200" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then the pencil chosen and Ctrl+V again: the select tool is chosen, and a third block
+# floats in the corner.
+paste_again_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 20 20)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 139 89)" = "#000000" ] || return 1 # a black dash, on the box's corner
+    [ "$(canvas_pixels '#000000')" = "15225" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "291975" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then the pencil chosen again: the third block is put down where it was.
+paste_kept_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 20 20)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 139 89)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "0" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "15000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "292200" ] || return 1
+    pencil_is_selected || return 1
+}
+
+# For the cut check, which starts as the move check does and then, after Ctrl+X, looks as
+# the delete check does after the Delete key. After Ctrl+V: the box that was cut, block
+# and all, floats in the canvas's top-left corner, where it covers a corner of the blue.
+cut_pasted_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 120)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 20 20)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 119 69)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 139 89)" = "#000000" ] || return 1 # a black dash, on the box's corner
+    [ "$(canvas_pixel 130 85)" = "#FFFFFF" ] || return 1 # white from the box, over a corner of the blue
+    [ "$(canvas_pixels '#0000FF')" = "12000" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5225" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "289975" ] || return 1
+    select_is_selected || return 1
+}
+
+# Then the pencil chosen: the pasted box is put down in the corner.
+cut_kept_looks_right() {
+    window_looks_right || return 1
+    [ "$(canvas_pixel 150 120)" = "#0000FF" ] || return 1
+    [ "$(canvas_pixel 20 20)" = "#000000" ] || return 1
+    [ "$(canvas_pixel 139 89)" = "#FFFFFF" ] || return 1
+    [ "$(canvas_pixels '#0000FF')" = "12000" ] || return 1
+    [ "$(canvas_pixels '#000000')" = "5000" ] || return 1
+    [ "$(canvas_pixels '#FFFFFF')" = "290200" ] || return 1
+    pencil_is_selected || return 1
+}
+
 edge_looks_right() {
     window_looks_right || return 1
     [ "$(canvas_pixel 320 240)" = "#000000" ] || return 1
@@ -756,6 +1061,110 @@ filled_ellipse)
     wait_until ellipse_outline_is_selected "a click on the outline style button did not select it"
     drag 3 300 200 150 100
     wait_until filled_ellipse_then_outline_looks_right "after going back to the outline style, an outline was not drawn"
+    ;;
+select)
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    move_to 50 50
+    xdotool mousedown 1
+    move_to 350 350
+    wait_until select_preview_looks_right "dragging with the select tool did not show a dashed outline around the box so far"
+    move_to 250 150
+    wait_until select_smaller_looks_right "the outline being dragged did not follow the mouse, or left a trail"
+    xdotool mouseup 1
+    move_to 400 300
+    wait_until select_smaller_looks_right "letting go did not leave the outline as it was shown"
+    click 1 $((420 + canvas_left)) $((320 + canvas_top))
+    wait_until select_nothing_looks_right "a click with the select tool did not drop the selection, or the picture was changed"
+    drag 3 300 200 150 100
+    wait_until select_second_looks_right "a second drag, with the right button, did not show a dashed outline"
+    click 1 $pencil_button
+    wait_until select_dropped_looks_right "choosing the pencil did not drop the selection, or the picture was changed"
+    ;;
+move)
+    click 3 $blue_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    drag 1 80 80 219 169
+    wait_until move_marked_looks_right "a box could not be marked around a drawn block"
+    move_to 150 120
+    xdotool mousedown 1
+    move_to 350 270
+    wait_until move_held_looks_right "dragging inside the box did not carry its pixels along and leave a blue hole"
+    move_to 330 250
+    wait_until move_on_looks_right "the box being moved did not follow the mouse, or left a trail"
+    xdotool mouseup 1
+    move_to 500 400
+    wait_until move_on_looks_right "letting go did not leave the moved box as it was shown"
+    drag 1 300 250 320 260
+    wait_until move_again_looks_right "a second move did not carry the same pixels on, or left a second hole"
+    click 1 $((520 + canvas_left)) $((420 + canvas_top))
+    wait_until move_put_down_looks_right "a click outside the box did not put the moved pixels down"
+    click 1 $pencil_button
+    wait_until move_kept_looks_right "the moved pixels did not stay after choosing the pencil"
+    ;;
+delete)
+    click 3 $blue_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    drag 1 80 80 219 169
+    wait_until move_marked_looks_right "a box could not be marked around a drawn block"
+    xdotool key Delete
+    wait_until delete_wiped_looks_right "the Delete key did not fill the selected box with blue and drop the selection"
+    drag 1 200 150 259 209
+    drag 1 230 180 430 280
+    wait_until delete_floating_looks_right "a box could not be marked and moved after the Delete key"
+    xdotool key Delete
+    wait_until delete_thrown_away_looks_right "the Delete key did not throw the moved pixels away"
+    ;;
+paste)
+    click 3 $blue_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    drag 1 80 80 219 169
+    wait_until move_marked_looks_right "a box could not be marked around a drawn block"
+    xdotool key ctrl+c
+    xdotool key ctrl+v
+    wait_until paste_floating_looks_right "Ctrl+C and Ctrl+V did not paste a copy of the box in the top-left corner"
+    drag 1 50 40 350 290
+    wait_until paste_moved_looks_right "the pasted box could not be moved, or left a hole"
+    click 1 $((600 + canvas_left)) $((50 + canvas_top))
+    wait_until paste_put_down_looks_right "a click outside the pasted box did not put it down"
+    click 1 $pencil_button
+    xdotool key ctrl+v
+    wait_until paste_again_looks_right "Ctrl+V with the pencil chosen did not paste again and choose the select tool"
+    move_to 300 100
+    click 1 $pencil_button
+    wait_until paste_kept_looks_right "the pasted box was not put down when the pencil was chosen"
+    ;;
+cut)
+    click 3 $blue_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    drag 1 80 80 219 169
+    wait_until move_marked_looks_right "a box could not be marked around a drawn block"
+    xdotool key ctrl+x
+    wait_until delete_wiped_looks_right "Ctrl+X did not fill the selected box with blue and drop the selection"
+    xdotool key ctrl+v
+    wait_until cut_pasted_looks_right "Ctrl+V did not paste what Ctrl+X had cut"
+    click 1 $pencil_button
+    wait_until cut_kept_looks_right "the pasted box was not put down when the pencil was chosen"
     ;;
 edge)
     drag 1 320 240 716 292

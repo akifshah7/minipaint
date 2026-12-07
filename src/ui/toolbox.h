@@ -16,7 +16,7 @@ namespace minipaint {
 // ellipse, each outline or filled.
 struct Toolbox {
     static constexpr int kWidth = 36;
-    static constexpr int kToolCount = 5;
+    static constexpr int kToolCount = 6;
 
     // Buttons are squares, a one-pixel frame included, stacked from the top.
     static constexpr int kButtonSize = 28;

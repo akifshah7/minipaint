@@ -92,7 +92,8 @@ static void buttons_are_found_under_the_mouse() {
     CHECK(Toolbox::tool(2) == Tool::Line);
     CHECK(Toolbox::tool(3) == Tool::Rectangle);
     CHECK(Toolbox::tool(4) == Tool::Ellipse);
-    CHECK(Toolbox::kToolCount == 5);
+    CHECK(Toolbox::tool(5) == Tool::Select);
+    CHECK(Toolbox::kToolCount == 6);
     CHECK(Toolbox::button_at(left, Toolbox::kFirstButtonTop + Toolbox::kToolCount * Toolbox::kButtonPitch, height) == -1);
     CHECK(Toolbox::button_at(left, 100000, 200000) == -1);
     CHECK(Toolbox::button_at(-3, -3, height) == -1);

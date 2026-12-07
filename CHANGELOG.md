@@ -1,5 +1,74 @@
 # Changelog
 
+## 2026-12-07: selection
+
+Later the same day as the PNG files below. The toolbox has a sixth tool, select. It marks out a box with a dashed outline, and the box can be moved, deleted, copied, cut and pasted. These are the first things in the program done from the keyboard.
+
+### Added
+
+- **Select tool.** Press on the canvas, drag, and let go: the box between the two pixels, both included, is the selection. It can be dragged in any direction from the first corner, and the picture is not touched.
+- **Dashed outline.** The selection is marked on its outermost pixels with dashes four pixels long, black and white in turn, so that it shows on any picture: the black ones on white, the white ones on black. It follows the mouse while the button is held, without leaving a trail, and stays after the button comes up.
+- **Moving.** A drag that starts inside the box moves it: the box and its pixels follow the mouse and are shown over the rest of the picture. The place they came from is filled with the secondary colour; with the transparent swatch as secondary colour that hole is see-through.
+- **Floating.** A moved selection stays loose until it is dropped. It can be moved again and again: there is only ever the one hole, and what it passes over is not disturbed. When it is dropped, its pixels land where they are and replace what is underneath, see-through pixels included. Nothing is blended.
+- **Delete.** The Delete key fills the selected box with the secondary colour and drops the selection. With a floating selection it throws the floating pixels away and leaves the canvas as it is.
+- **Copy, cut and paste.** Ctrl+C keeps a copy of the selected box's pixels and changes nothing else. Ctrl+X does the same and then deletes, exactly as the Delete key would. Ctrl+V pastes the copy as a floating selection with its top-left pixel on the canvas's top-left pixel, and chooses the select tool. A pasted selection leaves no hole when it is moved. The copy is kept until the next copy or cut, so it can be pasted any number of times.
+- **Key events.** `src/ui/event.h` has a key-down event that carries the key and whether Ctrl is held. The SDL file passes on Delete, C, V and X, and no other key.
+- **Toolbox.** One more button, below the ellipse, with a dashed box as its icon. The select tool has no style buttons.
+- **Tests.** Four new test programs, `select`, `move`, `delete` and `clipboard`, and five new smoke checks, `select`, `move`, `delete`, `paste` and `cut`, which drag on the real window and press the real keys. One `clipboard` case compares Ctrl+X with Ctrl+C and Delete pixel for pixel. All thirty-nine run with `ctest --test-dir build`.
+- **Screenshots.** Eight new ones: `select-dragging`, `select-outline` and `select-outline-zoom`, where the outline passes from white onto black; `move-dragging` and `move-put-down`, and `delete-wiped`, with yellow as the secondary colour; `paste-floating` and `paste-put-down`.
+
+### Decided
+
+Marking a box:
+
+- A selection starts only on the canvas, like a stroke or a shape. While it is dragged out it never reaches outside: when the mouse leaves the canvas, the far corner stops at the canvas edge.
+- Both the pixel pressed on and the pixel under the mouse are in the box, as with the rectangle tool, so the same drag with either tool marks the same box.
+- A press outside the box drops the selection at once and starts a new box. A click without a drag selects nothing, so a click outside the box is the way to drop it while staying with the select tool. It follows that a single pixel cannot be selected; a box one pixel wide or high can.
+- Either mouse button selects and moves, and there is no difference between them. As with the other tools, the button that started the drag owns it until it comes up.
+- The outline is drawn over the picture, on the selected pixels at the edge of the box, not around them: the box shown is exactly the pixels selected. The dashes are twice as long as the dots of the outline shown while the canvas is resized, so the two can be told apart. They do not crawl.
+
+Moving and dropping:
+
+- A press inside the box, its edge pixels included, takes hold of it. The pixels are lifted when the mouse first moves to another pixel, so a click inside the box changes nothing at all.
+- The hole takes the secondary colour as it is when the selection is first moved. Changing the colour afterwards changes neither the hole nor the floating pixels.
+- While it floats, a selection's pixels are not on the canvas: the canvas has the hole and whatever is under the box.
+- A selection is dropped by a click outside the box, by choosing another tool, the eyedropper included, and by resizing the canvas, which puts floating pixels down first and then crops or grows. Clicking the select button again, or picking a colour, keeps it.
+- A floating box may hang over the edge of the canvas. The pixel it is held by stops at the canvas edge, so some of the box is always on the canvas and can be taken hold of again. What hangs over is kept while the selection floats, is not shown, and is lost when it is put down.
+
+Keys:
+
+- Delete on a floating selection does not wipe the place it floats over. Its pixels are what is selected, and the canvas under them was never part of the selection.
+- The fill for Delete and Ctrl+X is the secondary colour when the key goes down, not when the box was marked.
+- The copy lives inside the program, as `DESIGN.md` says: it is not put on the system clipboard, and nothing copied in another program can be pasted. The copy of a floating selection is of the pixels that float, overhang included, not of the canvas under them.
+- Pasting drops the selection there was first: a floating one lands where it is, and the box that was copied from simply loses its outline. Pasting twice without moving puts the first copy down in the corner and floats the second over it.
+- Pasting chooses the select tool, whichever tool was in use, since a selection only lasts while that tool is chosen.
+- With nothing selected, Delete, Ctrl+C and Ctrl+X do nothing, and the earlier copy is kept. With nothing copied, Ctrl+V does nothing. C, V and X without Ctrl do nothing, so they are free for other uses; Delete works with or without Ctrl. Backspace does not delete.
+- While a mouse button is held on the canvas or on the resize handle, the keys wait, as the other mouse buttons do.
+- A key held down counts once: the repeats the keyboard sends are not passed on. Holding Ctrl+V would otherwise paste over and over.
+- A copy larger than the canvas, which can happen when the canvas is made smaller after copying, is pasted whole and hangs over the right and bottom edges.
+
+### Changed
+
+- The rectangle and ellipse style buttons are one place lower, below the new button.
+- The walk around a rectangle's outermost pixels is now one routine in `src/ui/pixels.h`, shared by the resize outline and the selection outline. It takes the area to stay inside, since a floating box can reach past the canvas.
+- `FEATURES.md`: in stage 9 the select tool, the move, copy and paste, and "replace what is underneath" are ticked, with a new ticked item for the Delete key; the key events item of stage 2 is split, with key down for Delete, C, V and X ticked. The select tool's outline is now called dashed where it was called dotted. The gaps below have unticked items and entries under "Found while building".
+
+### Found, not done yet
+
+All but the last two are also in `FEATURES.md`.
+
+- Nothing done with a selection can be taken back, because there is no undo yet: what a moved or pasted selection covers when it is put down, what was in the hole, what Delete or Ctrl+X wipes, and any part left hanging over the edge are gone.
+- A move cannot be abandoned mid-drag, as a shape cannot.
+- A selection cannot be flipped or rotated yet.
+- There is no key to drop the selection or to select the whole picture.
+- A copy larger than the canvas loses what hangs over when it is put down. Paint makes the canvas larger instead; which it should be is not decided.
+- Saving will have to take a floating selection into account, by putting it down first or by writing its pixels over the canvas's. Nothing saves from the window yet, so nothing goes wrong today.
+- When the canvas can be scrolled, its top-left corner may be out of sight. The paste should then go to the top-left corner of what is on screen.
+- The canvas, a floating selection and the copy kept for pasting each hold their own pixels: for the whole of the largest canvas, 256 MB each.
+- Shift and the other keys are still not passed on, so everything else in `FEATURES.md` that needs key events still waits.
+- The outline does not crawl, as the "marching ants" of other paint programs do. The window is repainted only when something changes, and nothing in the program runs on a timer.
+- All the earlier screenshots show five tool buttons or fewer.
+
 ## 2026-12-07: PNG files
 
 Later the same day as the shape tools below. The program can now read and write PNG files, with the compression, the decompression and both checksums written by hand: no image library and no zlib. `minipaint picture.png` starts with that picture on the canvas. Saving is only half there: the writer is built and tested, but no key or button calls it yet, so a picture cannot be saved from the window.
