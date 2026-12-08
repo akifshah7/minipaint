@@ -1,5 +1,202 @@
 # Changelog
 
+## 2026-12-08: end of the undo and saving round
+
+Just after midnight, closing the work of 7 December that followed the layers round. Nothing in the program changes in this entry. The work is the four entries below: a cut as an undo step, a paste as an undo step, the limit on undo memory, and saving from the window. All the tests were run again after building everything from nothing, and `FEATURES.md` was checked against what is built.
+
+### Where the round ends
+
+| Before | Now |
+| --- | --- |
+| Ctrl+X and Ctrl+V made the program forget every undo step | Both are undo steps, and nothing forgets the steps before them |
+| Ctrl+Z did nothing to a pasted block | It throws the block away while it floats, and takes it off the picture once it is put down |
+| Nothing limited the memory the undo steps took | They are held to 256 MB, and the oldest drop off first |
+| The picture could not be saved from the window | Ctrl+S writes it to the file the program was started with, the layers that are not hidden combined into one |
+
+### Checked
+
+- **All sixty tests pass** with the normal build, after building everything again from nothing, with no compiler warnings: `ctest --test-dir build`. That is twenty-four test programs and thirty-six smoke checks. One program, `save`, and four smoke checks, `undo_paste`, `save`, `save_opened` and `save_refused`, are new in this round. Nothing was failing, so nothing had to be fixed.
+- **The test programs that the round touched also pass in an unoptimised build with the address and undefined-behaviour checkers**: `history`, `undo`, `layers`, `move`, `clipboard`, `delete`, `select`, `resize` and `save`, each run when its part was built.
+
+### Changed
+
+- `FEATURES.md`: the boxes for what the round built were ticked in their own entries and were checked again: a cut and a paste as undo steps in stage 9, the limit on undo memory in stage 3, and the file name and Ctrl+S in stage 5. Seventy-two boxes are ticked and thirty-two are not. In this entry stage 5 has two new unticked items, saving a picture that was started without a file name and a sign in the window that a save was made or failed; the items about a save that fails and about closing with unsaved changes say how things stand; and "Found while building" has a new entry about closing the window, with the entries about saving pointing at their items.
+
+### Still open from the round
+
+All in `FEATURES.md`, with the item each belongs to.
+
+- **A save that fails part-way spoils the file that was there**, which is now the file the picture was opened from. The usual way out is to write the new file beside the old one and swap the two at the end. Stage 5, "A save that fails leaves the file that was there as it was".
+- **Started without a file name, a picture cannot be saved.** Stage 5, "Saving a picture that was started without a file name".
+- **Closing the window loses unsaved work without a word**, and the program does not keep track of whether there is any. Stage 5, "Closing with unsaved changes".
+- **Nothing in the window shows that a save was made, or that it failed.** Stage 5, "A sign in the window that a save was made, or that it failed".
+- **Saving over an opened file keeps its pixels and nothing else**, and a save keeps only what is seen. No item is planned.
+- **Old undo steps are forgotten without a sign**, and Ctrl+Y does not bring back a pasted block that Ctrl+Z threw away. No item is planned.
+
+## 2026-12-07: saving from the window
+
+Later the same day as the undo limit below. Ctrl+S writes the picture to the PNG file the program was started with. Until now the writer was built and tested, but nothing in the window called it.
+
+### Added
+
+- **Ctrl+S saves.** The picture goes to the file named on the command line: the one it was opened from, or, for a name with no file behind it yet, a new file that the first save makes.
+- **What is seen is what is written.** The layers that are not hidden are combined into one picture, each over the ones under it, exactly as the window shows them without the checkerboard. With one layer the file is that layer, pixel for pixel, see-through and half see-through pixels included.
+- **Hidden layers are left out of the file**, as asked for.
+- **Saving changes nothing in the program**: not the layers, not which are hidden, not the selection and not the undo steps.
+- **A save that fails is reported** where the program was started from, with the reason, and the program carries on with the picture as it was: `minipaint: cannot write picture.png: Permission denied`.
+- `Layers::flattened` gives the picture as one canvas, and `App::picture` the same with floating pixels in it. `App` is told its file with `set_file`. The key S is passed on with the others.
+
+### Provisional, easy to change
+
+Three choices that were made to get saving built. Each is in `FEATURES.md` under "Decisions needed".
+
+- **A selection that floats is written in where it floats, and goes on floating.** The other way would be to put it down first, which would make a save change the picture and add an undo step.
+- **A failed save is printed, not shown.** There is nowhere in the window to show it.
+- **Started without a file name, Ctrl+S saves nothing and says so.**
+
+### Tests
+
+- A new test program, `save`, with eight tests: the flattened picture against what is shown, with layers hidden in every combination; Ctrl+S making and replacing a file; S without Ctrl, and Ctrl+S waiting while a mouse button is held; a file with see-through and half see-through pixels opened and saved back byte for byte; layers saved as one, with each hidden in turn and both; floating pixels saved where they float, moved and pasted, on the bottom layer and under another; and a save that fails, reported once.
+- Three new smoke checks in the real window, with ImageMagick reading the file: `save` makes a new file, saves two layers as one and leaves a hidden one out; `save_opened` writes an opened picture back with what was drawn on it; `save_refused` prints why nothing was saved when there is no file, and carries on.
+- There are sixty tests in all, twenty-four test programs and thirty-six smoke checks: `ctest --test-dir build`.
+
+### Docs
+
+- `DESIGN.md`: the "PNG" and "Layers" sections say what is saved, and that hidden layers are left out. `FEATURES.md`: "File name taken from the command line" and "Ctrl+S saves" in stage 5 are ticked; "The picture cannot be saved from the window" is gone from "Found while building" and four entries are new, below; under "Decisions needed" the question about hidden layers is gone and the three provisional choices are noted. `README.md`: saving.
+
+### Found, not done yet
+
+All in `FEATURES.md`.
+
+- **Nothing in the window shows that a save was made, or that it failed.**
+- **Started without a file name, a picture cannot be saved**, and there is no way to give a name once the program is running.
+- **A save that fails part-way spoils the file that was there**, as before, and that can now happen from the window: the new file is written straight over the old one. Stage 5, "A save that fails leaves the file that was there as it was".
+- **A save keeps only what is seen**: one layer when opened again, hidden layers left out, and a see-through file when every layer is hidden.
+- **Saving over an opened file keeps its pixels and nothing else**: it is written as red, green, blue and alpha at 8 bits whatever it was, without the frames of an animated file, a colour profile or gamma, or notes.
+- **The window does not respond while a large picture with grain in it is being saved.**
+- **Closing the window still asks nothing**, saved or not. Stage 5, "Closing with unsaved changes".
+
+## 2026-12-07: a limit on undo memory
+
+Later the same day as the paste below. Now that nothing makes the program forget its undo steps, a long session would keep every one of them. The steps kept are held to 256 MB of memory, and the oldest drop off first.
+
+### Added
+
+- **A limit of 256 MB on the steps kept for undo.** When a new step takes them over it, the oldest steps are forgotten, as many as it takes for the rest to fit. What they did stays in the picture; Ctrl+Z just stops at the oldest step that is left.
+- **The new step is always kept**, even one that is over the limit by itself. It is then the only step, until the next one pushes it out.
+- **What counts**: for each step the colours and runs it holds, a deleted layer's pixels for as long as the step keeps the layer, and a little for the step itself, so that a very great many tiny steps are held to the limit too.
+
+### Decided
+
+- **The limit is on memory, not on the number of steps.** A step can be a few bytes or a quarter of a gigabyte, so a number of steps would either cut short a session of pencil strokes or do nothing against a few large ones.
+- **256 MB**, which is what one layer of the largest canvas takes. It is one number, `History::kDefaultLimit`.
+- **Only a new step forgets old ones.** Ctrl+Z and Ctrl+Y never do: an undone step takes no more than it did, and redoing it goes back to what was within the limit before.
+- **Undone steps are not forgotten early.** They go when a new step is made, as before.
+
+### Changed
+
+- `History` adds up what its steps take, and gives each step it keeps only the memory it uses, where a step being recorded has room set aside to grow into. `App` takes the limit as a third argument, for the tests.
+- Ctrl+Z on moved pixels that still float no longer goes by the number of steps to tell whether putting them down made a step: at the limit that number can stay the same or go down when a step is added.
+
+### Measured
+
+With the normal build, on the 640 × 480 canvas the program starts with.
+
+| | Steps kept | Memory of the program |
+| --- | --- | --- |
+| 600 pastes over the whole of a busy picture, no limit | 600 | 702 MB |
+| The same, with the limit | 220 | 265 MB |
+| 300 000 pencil strokes 300 pixels long, with the limit | 187 454 | 269 MB |
+
+### Tests
+
+- The `history` test program has seven more: what the steps are counted as, the oldest forgotten at exactly the limit and one byte under it, the latest step kept whatever its size, a large step pushing out several small ones, undo and redo forgetting nothing, a deleted layer counted and let go with its step, and layers whose steps are forgotten staying in the picture.
+- The `undo` test program has two more, sixty-five in all, through the app with a limit of one byte: the oldest strokes forgotten and left drawn, and Ctrl+Z on floating moved pixels at the limit.
+- All fifty-six pass: `ctest --test-dir build`. The `history`, `undo`, `layers`, `move`, `clipboard`, `delete`, `select` and `resize` test programs also pass in an unoptimised build with the address and undefined-behaviour checkers.
+
+### Docs
+
+- `DESIGN.md`: undo is as many levels as fit in 256 MB, and the limit is gone from "Still open". `FEATURES.md`: a new ticked item in stage 3; "Nothing limits how many steps are kept" under "Found while building" is now "Old undo steps are forgotten without a sign"; the entries about layers and about a large selection say what the limit does and does not count; the stage 3 question under "Decisions needed" is down to how a step is stored. `README.md`: the limit.
+
+### Found, not done yet
+
+In `FEATURES.md`.
+
+- **Nothing shows that old steps have been forgotten.** Ctrl+Z stops sooner, and that is all.
+- **The limit does not go by the picture or the machine.** At the largest canvas size, one change of the whole of a busy picture, or one deleted layer, takes as much as the limit and is then the only step kept.
+- **The picture itself, the floating selection and the copy are not limited**: layers still take 256 MB each at the largest size, however many there are.
+
+## 2026-12-07: a paste is an undo step
+
+Later the same day as the cut below. Ctrl+V no longer makes the program forget the undo steps either, so nothing does: every change to the pixels of the picture can now be taken back, in the order it was made.
+
+### Changed
+
+- **A paste is one undo step, made when the pasted block is put down.** Ctrl+Z then takes the block off the picture and brings back what it covered, and Ctrl+Y puts it down again. However often the block was dragged before it was put down, it is one step.
+- **Ctrl+Z while the block still floats throws it away.** The block has changed nothing by then, so the picture and the steps are as they were before Ctrl+V. The next Ctrl+Z goes on to the step before.
+- **The steps before a paste are kept**, a cut and a deleted layer included: after Ctrl+X, Ctrl+V and putting the block down, Ctrl+Z takes back the paste and then the cut.
+- **A selection that floats when Ctrl+V is pressed is put down as a step of its own**, a moved one as its move and a pasted one as its paste. Before, it was put down for good.
+- `SelectTool::drop` records where a pasted block lands, as it records a move. `App` no longer calls `History::clear`; nothing in the program does now, and it is kept with its tests.
+
+### Decided
+
+- **Ctrl+Z on a floating pasted block only removes it**, as asked for. It does not also take back the step before.
+- **Ctrl+Y does not bring a thrown-away block back.** It was not a step. Ctrl+V pastes the copy again.
+- **Ctrl+Y does nothing while a pasted block floats**, as while moved pixels float. The redo steps are kept until the block is put down, and are still there if it is thrown away instead.
+- **A paste that changes nothing is not a step**: a block put down on pixels that are the same already, and one thrown away with the Delete key or Ctrl+X.
+
+### Tests
+
+- The `undo` test program has sixty-three tests. Seven are new: a paste put down, taken back and done again; Ctrl+Z on a floating block; Ctrl+Y while one floats; the five ways of putting a block down; a block put down over the canvas's edge; a paste that changes nothing; and a cut and its paste taken back in turn. They take the place of the one that expected a paste to forget the steps, and three others now expect the steps to be kept.
+- The `layers` test program has two more, sixty-five in all: a paste on an upper layer that a new layer puts down, and a layer deleted before a paste brought back after it.
+- The `move` test of putting down a pasted block expects a step that takes it off again.
+- One new smoke check, `undo_paste`, does it in the real window: Ctrl+Z on a floating block, Ctrl+Z and Ctrl+Y on one that was put down, and Ctrl+Z on to the rectangle drawn before. There are fifty-six tests in all: `ctest --test-dir build`.
+
+### Docs
+
+- `FEATURES.md`: "A paste is one undo step" in stage 9 is ticked. Under "Found while building", the entries about a paste that cannot be taken back, undo stopping at the last paste and a deleted layer being only as safe as the undo steps are gone, and one is new, below. `README.md`: Ctrl+Z takes back a paste.
+
+### Found, not done yet
+
+In `FEATURES.md`.
+
+- **Ctrl+Y does not bring back a pasted block that Ctrl+Z threw away**, and Ctrl+V pastes it in the corner again, not where it had been dragged to.
+- **Nothing forgets undo steps any more**, so the entry about there being no limit on them matters a little more: a long session keeps every step.
+
+## 2026-12-07: a cut is an undo step
+
+Later the same day as the end of the layers round below. Ctrl+X no longer makes the program forget the undo steps: it is a step itself, and the steps before it stay within reach. A paste still forgets them.
+
+### Changed
+
+- **Ctrl+X is one undo step**, the same one the Delete key makes. Ctrl+Z brings back what the cut wiped, and Ctrl+Y cuts it again.
+- **The steps before a cut are kept.** Ctrl+Z goes on from the cut to what was done before it, a deleted layer included.
+- **A cut discards the redo steps**, as any new step does.
+- **Cutting moved pixels while they float** is taken back as the Delete key's step is: Ctrl+Z puts them back where they were lifted from, and their hole is gone.
+- `App`: the Delete key and Ctrl+X share one function that deletes the selection and records the step.
+
+### Decided
+
+- **The copy is not part of the step.** Taking a cut back leaves what it copied in place, to be pasted with Ctrl+V, and bringing the cut back does not copy again.
+- **A cut that changes nothing on the canvas is not a step**, as with the Delete key: a box that already has the colour it would be filled with, and a pasted block that still floats. Both are still copied.
+
+### Tests
+
+- The `undo` test program has five tests of a cut in place of the two that expected the steps to be forgotten: a cut taken back and done again with the steps before it, drawing after a cut, a cut of moved pixels, a cut that changes nothing, and a cut of a pasted block.
+- The `layers` test program has two more, sixty-three in all: a cut on an upper layer taken back, and a layer deleted before a cut brought back after it.
+- The `clipboard` test of Ctrl+X also checks that it leaves as many undo steps as Ctrl+C and then the Delete key.
+- The `cut` smoke check presses Ctrl+Z and Ctrl+Y after Ctrl+X in the real window. There are still fifty-five tests in all: `ctest --test-dir build`.
+
+### Docs
+
+- `FEATURES.md`: in stage 9, "A cut and a paste are undo steps" is now two items, the cut ticked and the paste not; the summary, the undo item in stage 3 and three entries under "Found while building" speak of a paste alone. `README.md`: Ctrl+Z takes back a cut.
+
+### Found, not done yet
+
+In `FEATURES.md`.
+
+- **A paste still forgets the steps before it**, and that takes a cut with it when the cut is pasted straight away: after Ctrl+X and then Ctrl+V, Ctrl+Z does nothing. Stage 9, "A paste is an undo step".
+
 ## 2026-12-07: end of the layers round
 
 Later the same day as moving a layer below. Nothing in the program changes in this entry. It closes the day's work on layers, which is the five entries below: the first step, choosing a layer, deleting one, hiding one and moving one. All the tests were run again after building everything from nothing, and `FEATURES.md` was checked against what is built.

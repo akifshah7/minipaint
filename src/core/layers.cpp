@@ -57,6 +57,31 @@ Colour Layers::shown(int x, int y) const {
     return combined([&](int index) { return layer(index).row(y)[x]; });
 }
 
+Canvas Layers::flattened() const {
+    Canvas seen(width(), height(), kTransparent);
+    bool first = true;
+    for (int index = 0; index < count(); ++index) {
+        if (hidden(index)) {
+            continue;
+        }
+        const Canvas& top = layer(index);
+        if (first) {
+            // The lowest one is taken exactly as it is.
+            seen = top;
+            first = false;
+            continue;
+        }
+        for (int y = 0; y < height(); ++y) {
+            Colour* const below = seen.row(y);
+            const Colour* const above = top.row(y);
+            for (int x = 0; x < width(); ++x) {
+                below[x] = over(below[x], above[x]);
+            }
+        }
+    }
+    return seen;
+}
+
 Colour Layers::shown_with(int x, int y, Colour pixel) const {
     if (!contains(x, y)) {
         return kTransparent;

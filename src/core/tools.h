@@ -169,12 +169,13 @@ public:
     // Drops the selection, and ends a drag: floating pixels are put down on
     // the canvas. Returns true when there was a selection to drop.
     //
-    // With `moved` given, a move is recorded there as one undo step: for
-    // pixels that were lifted off the canvas, all that changed since just
-    // before the lift, which is the hole and the place they land. Undoing it
-    // leaves the canvas as if the box had never been moved. A box put down
-    // where it was lifted from changes nothing and records nothing. Neither
-    // does a pasted block: it was never on the canvas.
+    // With `moved` given, putting floating pixels down is recorded there as
+    // one undo step. For pixels that were lifted off the canvas, that is all
+    // that changed since just before the lift, which is the hole and the
+    // place they land: undoing it leaves the canvas as if the box had never
+    // been moved. A box put down where it was lifted from changes nothing
+    // and records nothing. For a pasted block, it is the place it lands:
+    // undoing it leaves the canvas as if nothing had been pasted.
     bool drop(Canvas& canvas, Step* moved = nullptr);
 
     // Copies what is selected into `block`: the box's pixels on the canvas,

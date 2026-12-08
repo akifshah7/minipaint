@@ -93,6 +93,11 @@ public:
     // While the active layer is hidden, that is no different from shown.
     Colour shown_with(int x, int y, Colour pixel) const;
 
+    // The whole picture as one canvas: at every position, what shown gives
+    // there. Hidden layers are left out, and with every layer hidden the
+    // canvas is see-through all over.
+    Canvas flattened() const;
+
 private:
     // What the layers that are not hidden look like at a position inside
     // the picture, with pixel_of(index) as each one's pixel there.

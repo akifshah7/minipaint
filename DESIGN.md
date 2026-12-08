@@ -1,6 +1,6 @@
 # minipaint design
 
-Decisions made before any code was written, apart from layers, which were added to the plan after the first nine stages were under way. `FEATURES.md` shows which parts are built.
+Decisions made before any code was written, apart from layers, which were added to the plan after the first nine stages were under way, and the limit on undo, which was settled once every change to the picture was an undo step. `FEATURES.md` shows which parts are built.
 
 minipaint is a small pixel paint program in the spirit of MS Paint. It keeps the part of Paint that is about pushing hard-edged pixels on a bitmap, and leaves out what needs text, native dialogs or a second file format. The one thing it has that Paint does not is layers (see below).
 
@@ -14,7 +14,7 @@ Three facts about the machine drive many of the choices (see `LIBRARIES.md`): SD
 - **Two colours.** The left mouse button draws with the primary colour, the right with the secondary.
 - **A fixed palette strip**, including a transparent swatch. Together with the eyedropper it replaces a colour editing dialog. For now it holds 16 classic colours plus transparent. A left click on a swatch sets the primary colour, a right click the secondary; they start as black and white.
 - **Integer zoom**, with a pixel grid at high zoom.
-- **Undo and redo**, many levels.
+- **Undo and redo**, many levels: as many as fit in 256 MB of memory. Past that the oldest steps are forgotten first.
 - **Rectangular selection** with move, copy and paste inside the program, plus flip and 90° rotate. Built second, after the drawing tools.
 - **Resizing the canvas by dragging** (see below).
 - **Open and save PNG** (see below).
@@ -65,7 +65,7 @@ Added after the rest of this document. So far five steps are decided: adding a l
 - **Adding a layer is an undo step.** Undo takes steps back in the order they were made, so by the time a layer is taken back, everything drawn on it has been taken back already.
 - **The toolbox shows the layers**: below the tools, four buttons, which add a layer, delete the layer drawn on, and move it up and down. The icon of one that would do nothing just now is dim: the delete button's while there is only one layer, and an arrow's while the layer drawn on is already at that end. Under them is one flat mark for each layer, the top layer's first, with the mark of the layer the tools draw on in white. A left click on a mark chooses its layer, and a right click hides it or shows it again. With no font, the marks stand in for a list of names.
 - **Display:** each layer that is not hidden is blended over the ones under it, and the result over the checkerboard. This is done in whole numbers, rounded to the nearest, and where every layer but one is see-through, that one's pixel is shown exactly as it is.
-- **PNG has no layers.** A saved file will hold the picture as it is seen, all layers combined into one, and an opened file is a picture of one layer. Whether hidden layers are left out of the file, as they are left out of what is seen, is not decided. Keeping the layers apart in a file would need a format of our own, which is not planned.
+- **PNG has no layers.** A saved file holds the picture as it is seen, the layers combined into one, and an opened file is a picture of one layer. Hidden layers are left out of the file, as they are left out of what is seen. Keeping the layers apart in a file would need a format of our own, which is not planned.
 
 ## Transparency
 
@@ -95,7 +95,7 @@ One rule keeps this from spreading into every tool: **tools replace pixels, they
 
 **A file that cannot be opened:** the program prints the reason and quits, before any window opens. It does not start on a blank canvas in the file's place: a save would then write over the file that could not be read. A name with no file behind it yet is a new picture and starts on a blank canvas.
 
-**Saving:** one format only, always with alpha: red, green, blue and alpha at 8 bits each, not interlaced. Every pixel is written exactly as it is on the canvas.
+**Saving:** Ctrl+S writes the picture to the file named on the command line, the one it was opened from or a new one. One format only, always with alpha: red, green, blue and alpha at 8 bits each, not interlaced. Every pixel is written exactly as it is seen, which with one layer is exactly as it is on the canvas.
 
 **Not handled:**
 
@@ -146,7 +146,7 @@ tests/     small plain programs, one per area
 
 ## Still open
 
-- **How undo stores its steps**, and whether there is a limit on levels or memory.
+- **How undo stores its steps.**
 - **The keyboard shortcuts.**
 - **Closing with unsaved changes:** whether to warn, and how, given there are no dialogs.
 

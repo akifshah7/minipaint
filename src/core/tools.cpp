@@ -151,6 +151,11 @@ bool SelectTool::drop(Canvas& canvas, Step* moved) {
         const int x_last = std::min(left() + width(), canvas.width()) - 1;
         const int y_first = std::max(top(), 0);
         const int y_last = std::min(top() + height(), canvas.height()) - 1;
+        Step unrecorded;
+        Step& step = moved != nullptr ? *moved : unrecorded;
+        // A pasted block lands wherever it is. Lifted pixels that are back
+        // where they came from have nowhere to land.
+        bool lands = true;
         if (holed_) {
             // The lifted pixels go back where they came from first, so that
             // the step sees the canvas as it was before the lift. Then the
@@ -160,22 +165,17 @@ bool SelectTool::drop(Canvas& canvas, Step* moved) {
                     canvas.set(hole_left_ + x, hole_top_ + y, lifted(left() + x, top() + y));
                 }
             }
-            if (left() != hole_left_ || top() != hole_top_) {
-                Step unrecorded;
-                Step& step = moved != nullptr ? *moved : unrecorded;
+            lands = left() != hole_left_ || top() != hole_top_;
+            if (lands) {
                 for (int y = hole_top_; y < hole_top_ + height(); ++y) {
                     step.set_run(canvas, hole_left_, y, width(), hole_);
                 }
-                for (int y = y_first; y <= y_last; ++y) {
-                    for (int x = x_first; x <= x_last; ++x) {
-                        step.set(canvas, x, y, lifted(x, y));
-                    }
-                }
             }
-        } else {
+        }
+        if (lands) {
             for (int y = y_first; y <= y_last; ++y) {
                 for (int x = x_first; x <= x_last; ++x) {
-                    canvas.set(x, y, lifted(x, y));
+                    step.set(canvas, x, y, lifted(x, y));
                 }
             }
         }

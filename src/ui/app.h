@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <utility>
 
 #include "core/canvas.h"
 #include "core/colour.h"
@@ -28,9 +30,30 @@ public:
 
     static constexpr std::uint32_t kWorkspacePixel = 0xFF808080;
 
-    explicit App(int window_width = kDefaultWindowWidth, int window_height = kDefaultWindowHeight);
+    // `undo_limit` is the most memory, in bytes, that the undo steps may
+    // take together: see undo_steps().
+    explicit App(int window_width = kDefaultWindowWidth, int window_height = kDefaultWindowHeight,
+                 std::size_t undo_limit = History::kDefaultLimit);
 
     void handle(const Event& event);
+
+    // The file Ctrl+S writes the picture to, as a PNG file: the one it was
+    // opened from, or is to be made in. With no file, which is how an app
+    // starts, Ctrl+S has nowhere to write and saves nothing.
+    void set_file(std::string path) { file_ = std::move(path); }
+    const std::string& file() const { return file_; }
+
+    // The picture as it is seen, and as Ctrl+S writes it: one canvas with
+    // every layer that is not hidden over the ones under it. Floating pixels
+    // are in it where they float, as if they had been put down, but they
+    // stay floating; the outline of the selection is not part of it. With
+    // one layer and nothing floating it is that layer, pixel for pixel.
+    Canvas picture() const;
+
+    // Why the last Ctrl+S did not write the file, handed over once: after
+    // that, and when the save worked or there has been none, it is empty.
+    // A save that fails leaves the picture in the app as it is.
+    std::string take_save_error() { return std::exchange(save_error_, std::string()); }
 
     // True when the window would look different from the last paint.
     bool needs_repaint() const { return needs_repaint_; }
@@ -72,9 +95,11 @@ public:
     const SelectTool& selection() const { return select_; }
 
     // What Ctrl+C or Ctrl+X copied last: the pixels of the selection there
-    // was then. Ctrl+X also deletes that selection, as the Delete key does.
+    // was then. Ctrl+X also deletes that selection, as the Delete key does,
+    // and taking that back with Ctrl+Z leaves the copy as it is.
     // Ctrl+V pastes it as a floating selection in the canvas's top-left
-    // corner, with the select tool chosen. It is kept until the next copy.
+    // corner, with the select tool chosen, after putting down the selection
+    // there was. It is kept until the next copy.
     const PixelBlock& clipboard() const { return clipboard_; }
 
     // How many steps Ctrl+Z can take back, the latest first, and how many
@@ -82,14 +107,22 @@ public:
     // is a step, and so are a drawn line, rectangle or ellipse, a fill, a
     // resize of the canvas, a move of the selection, from when its pixels
     // are lifted to when they are put down, a delete of the selection with
-    // the Delete key, and a layer added, deleted or moved. A new step brings
-    // the redo steps to zero. Nothing else is a step yet, so any other change to the picture,
-    // which is a cut or a paste, brings both to zero: a step from before it
-    // could be neither taken back nor done again correctly.
+    // the Delete key or a cut, a paste, from Ctrl+V to when the pasted block
+    // is put down, and a layer added, deleted or moved. A new step brings
+    // the redo steps to zero. Nothing else changes the pixels of the
+    // picture.
     //
     // While moved pixels float, their move is not among these steps yet.
     // Ctrl+Z then puts them down and takes the move back, and Ctrl+Y does
-    // nothing.
+    // nothing. While a pasted block floats, its paste is not among them
+    // either, and has changed nothing: Ctrl+Z then throws the block away,
+    // leaving the steps as they are, and Ctrl+Y does nothing.
+    //
+    // The steps are kept while together they take no more memory than the
+    // undo limit, which is 256 MB unless another is given. When a new step
+    // takes them over it, the oldest are forgotten until the rest fit, so
+    // the number of steps can go down as well as up; the new step always
+    // stays.
     std::size_t undo_steps() const { return history_.size(); }
     std::size_t redo_steps() const { return history_.undone(); }
 
@@ -123,7 +156,9 @@ private:
     void pick_colour(int canvas_x, int canvas_y);
     void drag_resize_to(int x, int y);
     bool drop_selection();
-    void record(Step step);
+    bool record(Step step);
+    bool delete_selection();
+    void save();
     void add_layer();
     void delete_layer();
     void move_layer(int direction);
@@ -152,6 +187,8 @@ private:
     ShapeTool shape_;
     SelectTool select_;
     PixelBlock clipboard_;
+    std::string file_;
+    std::string save_error_;
     Colour primary_ = kBlack;
     Colour secondary_ = kWhite;
     Tool tool_ = Tool::Pencil;

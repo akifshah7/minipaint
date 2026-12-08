@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <cstdint>
 
 #include "check.h"
@@ -314,32 +315,6 @@ static void what_changes_no_pixel_keeps_the_strokes() {
 
     press_undo(app);
     CHECK(same_pixels(app.canvas(), blank));
-}
-
-// After a change that is not an undo step, Ctrl+Z and Ctrl+Y leave the picture
-// alone, and a stroke drawn after it can be taken back and brought back again.
-static void expect_steps_forgotten(App& app) {
-    CHECK(app.undo_steps() == 0);
-    CHECK(app.redo_steps() == 0);
-    const Canvas changed = app.canvas();
-    press_undo(app);
-    CHECK(same_pixels(app.canvas(), changed));
-    press_redo(app);
-    CHECK(same_pixels(app.canvas(), changed));
-
-    click_tool(app, Tool::Pencil);
-    const Canvas put_down = app.canvas();
-    drag(app, 5, 130, 190, 140);
-    const Canvas drawn = app.canvas();
-    CHECK(app.undo_steps() == 1);
-    press_undo(app);
-    CHECK(same_pixels(app.canvas(), put_down));
-    press_undo(app);
-    CHECK(same_pixels(app.canvas(), put_down));
-    press_redo(app);
-    CHECK(same_pixels(app.canvas(), drawn));
-    press_redo(app);
-    CHECK(same_pixels(app.canvas(), drawn));
 }
 
 // The five shapes: each tool with each style it has.
@@ -989,17 +964,45 @@ static void drawing_after_a_move_is_undone_before_it() {
     CHECK(app.redo_steps() == 0);
 }
 
-static void cutting_a_moved_selection_forgets_the_steps() {
+static void cutting_a_moved_selection_is_one_step() {
     App app;
     picture_to_move_in(app);
+    const Canvas before = app.canvas();
     drag(app, 30, 20, 89, 59);
     drag(app, 50, 40, 130, 100);
+    const Canvas holed = app.canvas(); // the hole is made and nothing has landed
     CHECK(app.undo_steps() == 1);
-    // The floating pixels are thrown away and the hole stays. A cut is not a step yet.
+
+    // The floating pixels are copied and thrown away, and the hole stays.
     app.handle(Event::key_down(Key::X, true));
     CHECK(!app.selection().active());
     CHECK(app.canvas().get(30, 20) == kWhite);
-    expect_steps_forgotten(app);
+    CHECK(same_pixels(app.canvas(), holed));
+    CHECK(app.undo_steps() == 2);
+    CHECK(app.redo_steps() == 0);
+
+    // Taken back, the pixels are where they were lifted from, nothing
+    // floats, and the copy is still there to paste.
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(!app.selection().active());
+    CHECK(app.clipboard().width == 60);
+    CHECK(app.clipboard().height == 40);
+    CHECK(app.clipboard().pixels[0] == before.get(30, 20));
+    CHECK(app.undo_steps() == 1);
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), holed));
+    CHECK(!app.selection().active());
+
+    // And the stroke from before the move is still within reach.
+    press_undo(app);
+    press_undo(app);
+    CHECK(app.undo_steps() == 0);
+    CHECK(app.redo_steps() == 2);
+    CHECK(app.canvas().get(10, 10) != kBlack);
+    press_redo(app);
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), holed));
 }
 
 static void deleting_a_moved_selection_is_one_step() {
@@ -1042,40 +1045,130 @@ static void deleting_a_moved_selection_is_one_step() {
     CHECK(same_pixels(app.canvas(), holed));
 }
 
-static void pasting_over_a_moved_selection_forgets_the_steps() {
+static void pasting_over_a_moved_selection_puts_it_down_as_a_step() {
     App app;
     picture_to_move_in(app);
+    const Canvas before = app.canvas();
     drag(app, 30, 20, 89, 59);
     app.handle(Event::key_down(Key::C, true));
     drag(app, 50, 40, 130, 100);
     CHECK(app.undo_steps() == 1);
     app.handle(Event::key_down(Key::V, true)); // puts the moved pixels down and floats the copy
     CHECK(app.selection().floating());
-    CHECK(app.undo_steps() == 0);
+    CHECK(!app.selection().lifted_off_canvas());
+    CHECK(app.undo_steps() == 2);
     CHECK(app.redo_steps() == 0);
+    const Canvas moved = app.canvas();
+    CHECK(!same_pixels(moved, before));
 
-    // A pasted block is not a step, floating or put down, moved or not.
-    const Canvas under = app.canvas();
-    press_undo(app);
-    CHECK(same_pixels(app.canvas(), under));
-    CHECK(app.selection().floating());
+    // Ctrl+Z throws the pasted block away, wherever it has been dragged to,
+    // and the next one takes the move back.
     drag(app, 10, 10, 100, 80);
     press_undo(app);
-    CHECK(app.selection().floating());
-    click(app, wx(5), wy(145));
     CHECK(!app.selection().active());
-    expect_steps_forgotten(app);
+    CHECK(same_pixels(app.canvas(), moved));
+    CHECK(app.undo_steps() == 2);
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 1);
+    CHECK(app.redo_steps() == 1);
 }
 
-static void cutting_forgets_the_steps() {
+static void ctrl_z_brings_back_what_a_cut_wiped() {
+    App app;
+    stroke_and_line(app);
+    const Canvas before = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 100, 100, 300, 200);
+    CHECK(app.undo_steps() == 2);
+    CHECK(app.redo_steps() == 1);
+
+    // The cut is a step like any other: it keeps the steps before it, and
+    // discards the stroke that was undone, as drawing does.
+    app.handle(Event::key_down(Key::X, true));
+    const Canvas wiped = app.canvas();
+    CHECK(wiped.get(150, 150) == kWhite);
+    CHECK(!same_pixels(wiped, before));
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 0);
+
+    // Taken back: the box is not marked again, and the copy is kept.
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(!app.selection().active());
+    CHECK(app.clipboard().width == 201);
+    CHECK(app.clipboard().height == 101);
+    CHECK(app.clipboard().pixels[50 * 201 + 50] == kBlack);
+    CHECK(app.undo_steps() == 2);
+    CHECK(app.redo_steps() == 1);
+
+    // Then the line and the stroke from before it.
+    press_undo(app);
+    press_undo(app);
+    CHECK(count(app.canvas(), kBlack) == 0);
+    CHECK(app.undo_steps() == 0);
+    press_undo(app);
+    CHECK(count(app.canvas(), kBlack) == 0);
+
+    // And forward again, the cut last.
+    press_redo(app);
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), before));
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), wiped));
+    CHECK(!app.selection().active());
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 0);
+}
+
+static void drawing_after_a_cut_is_undone_before_it() {
+    App app;
+    stroke_and_line(app);
+    const Canvas before = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 100, 100, 300, 200);
+    app.handle(Event::key_down(Key::X, true));
+    const Canvas wiped = app.canvas();
+
+    click_tool(app, Tool::Line);
+    drag(app, 80, 150, 320, 150); // across the wiped box
+    CHECK(app.undo_steps() == 4);
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), wiped));
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), before));
+}
+
+static void a_cut_that_changes_nothing_is_not_a_step() {
+    App app;
+    stroke_and_line(app);
+    const Canvas before = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 400, 20, 500, 40); // white, wiped to white
+    app.handle(Event::key_down(Key::X, true));
+    CHECK(!app.selection().active());
+    CHECK(app.clipboard().width == 101);
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 2);
+    CHECK(app.redo_steps() == 1);
+}
+
+static void cutting_a_pasted_block_is_not_a_step() {
     App app;
     stroke_and_line(app);
     click_tool(app, Tool::Select);
     drag(app, 100, 100, 300, 200);
-    CHECK(app.undo_steps() == 2);
+    app.handle(Event::key_down(Key::C, true));
+    app.handle(Event::key_down(Key::V, true));
+    const Canvas under = app.canvas();
+    // The block was never on the canvas, so throwing it away changes nothing
+    // there, and the steps are as they were before the paste.
     app.handle(Event::key_down(Key::X, true));
-    CHECK(app.canvas().get(150, 150) == kWhite);
-    expect_steps_forgotten(app);
+    CHECK(!app.selection().active());
+    CHECK(app.clipboard().width == 201);
+    CHECK(same_pixels(app.canvas(), under));
+    CHECK(app.undo_steps() == 2);
+    CHECK(app.redo_steps() == 1);
 }
 
 static void ctrl_z_brings_back_what_delete_wiped() {
@@ -1181,15 +1274,20 @@ static void deleting_a_pasted_block_is_not_a_step() {
     app.handle(Event::key_down(Key::V, true));
     const Canvas under = app.canvas();
     // The block was never on the canvas, so throwing it away changes nothing
-    // there; the paste has already made the program forget the steps.
+    // there, and the steps are as they were before the paste.
     app.handle(Event::key_down(Key::Delete));
     CHECK(!app.selection().active());
     CHECK(same_pixels(app.canvas(), under));
-    expect_steps_forgotten(app);
+    CHECK(app.undo_steps() == 2);
+    CHECK(app.redo_steps() == 1);
+    press_redo(app);
+    CHECK(app.undo_steps() == 3);
 }
 
-static void pasting_forgets_the_steps() {
-    App app;
+// A stroke, a line and a second stroke, a copy of the box from 100,100 to
+// 300,200, which has part of the first stroke in it, and a third stroke that
+// is undone.
+static void picture_to_paste_in(App& app) {
     stroke_and_line(app);
     click_tool(app, Tool::Select);
     drag(app, 100, 100, 300, 200);
@@ -1200,23 +1298,270 @@ static void pasting_forgets_the_steps() {
     press_undo(app);
     CHECK(app.undo_steps() == 3);
     CHECK(app.redo_steps() == 1);
+}
 
-    // The pasted block floats over the canvas without changing it, but it
-    // will be a step of its own, so the steps before it are out of reach.
+static void a_paste_is_one_step_once_it_is_put_down() {
+    App app;
+    picture_to_paste_in(app);
+    const Canvas before = app.canvas();
+
+    // The pasted block floats over the canvas without changing it, so there
+    // is no step yet, and the undone stroke is not discarded yet.
     app.handle(Event::key_down(Key::V, true));
-    CHECK(app.undo_steps() == 0);
-    CHECK(app.redo_steps() == 0);
-    const Canvas under = app.canvas();
-    press_undo(app);
-    press_redo(app);
-    CHECK(same_pixels(app.canvas(), under));
     CHECK(app.selection().floating());
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 1);
 
-    // Put down by the next paste, then by choosing the pencil.
-    drag(app, 50, 40, 350, 290);
-    app.handle(Event::key_down(Key::V, true));
+    // Moved and put down, it is one step, however often it was dragged.
+    drag(app, 50, 40, 250, 190);
+    drag(app, 250, 190, 350, 290);
+    CHECK(app.undo_steps() == 3);
+    click_tool(app, Tool::Pencil);
+    const Canvas pasted = app.canvas();
+    CHECK(pasted.get(350, 300) == kBlack); // the stroke at 150,150, in the block at 300,250
+    CHECK(before.get(350, 300) == kWhite);
+    CHECK(app.undo_steps() == 4);
+    CHECK(app.redo_steps() == 0);
+
+    // Taken back, the canvas is as it was before the paste, and nothing is selected.
+    PixelBuffer window;
+    app.paint(window);
+    press_undo(app);
+    CHECK(app.needs_repaint());
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(!app.selection().active());
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 1);
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), pasted));
+    CHECK(!app.selection().active());
+
+    // And the steps from before it are still within reach.
+    for (int i = 0; i < 4; ++i) {
+        press_undo(app);
+    }
+    CHECK(count(app.canvas(), kBlack) == 0);
     CHECK(app.undo_steps() == 0);
-    expect_steps_forgotten(app);
+    for (int i = 0; i < 4; ++i) {
+        press_redo(app);
+    }
+    CHECK(same_pixels(app.canvas(), pasted));
+    CHECK(app.redo_steps() == 0);
+}
+
+static void ctrl_z_throws_a_floating_pasted_block_away() {
+    App app;
+    picture_to_paste_in(app);
+    const Canvas before = app.canvas();
+    app.handle(Event::key_down(Key::V, true));
+    PixelBuffer window;
+    app.paint(window);
+
+    // The block is gone, the canvas and the steps are as they were, and the
+    // copy is still there.
+    press_undo(app);
+    CHECK(app.needs_repaint());
+    CHECK(!app.selection().active());
+    CHECK(app.tool() == Tool::Select);
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 1);
+    CHECK(app.clipboard().width == 201);
+
+    // Ctrl+Y does not bring the block back: it was not a step. It brings
+    // back the stroke that was undone before the paste.
+    press_redo(app);
+    CHECK(!app.selection().active());
+    CHECK(app.undo_steps() == 4);
+    CHECK(app.redo_steps() == 0);
+    const Canvas with_stroke = app.canvas();
+    CHECK(with_stroke.get(450, 60) == kBlack);
+
+    // Pasted again and moved, it is thrown away just the same, and the next
+    // Ctrl+Z goes on to the step before.
+    app.handle(Event::key_down(Key::V, true));
+    drag(app, 50, 40, 350, 290);
+    CHECK(app.selection().floating());
+    press_undo(app);
+    CHECK(!app.selection().active());
+    CHECK(same_pixels(app.canvas(), with_stroke));
+    CHECK(app.undo_steps() == 4);
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 3);
+}
+
+static void ctrl_y_does_nothing_while_a_pasted_block_floats() {
+    App app;
+    picture_to_paste_in(app);
+    const Canvas before = app.canvas();
+    app.handle(Event::key_down(Key::V, true));
+    PixelBuffer window;
+    app.paint(window);
+    press_redo(app);
+    CHECK(!app.needs_repaint());
+    CHECK(app.selection().floating());
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 1);
+}
+
+static void every_way_of_putting_a_pasted_block_down_makes_the_step() {
+    // Another tool, a click outside the box, another paste, a new box, and a resize.
+    for (int way = 0; way < 5; ++way) {
+        App app;
+        picture_to_paste_in(app);
+        const Canvas before = app.canvas();
+        app.handle(Event::key_down(Key::V, true));
+        drag(app, 50, 40, 350, 290);
+        std::size_t steps = 4;
+        switch (way) {
+        case 0:
+            click_tool(app, Tool::Line);
+            break;
+        case 1:
+            click(app, wx(600), wy(50));
+            break;
+        case 2:
+            app.handle(Event::key_down(Key::V, true));
+            CHECK(app.selection().floating());
+            break;
+        case 3:
+            drag(app, 550, 20, 600, 40);
+            break;
+        default:
+            resize_canvas(app, 620, 470);
+            steps = 5;
+            break;
+        }
+        CHECK(app.undo_steps() == steps);
+        CHECK(app.redo_steps() == 0);
+        CHECK(app.layers().layer(0).get(350, 300) == kBlack);
+        // The second block, or the box, is thrown away or dropped first.
+        if (way == 2) {
+            press_undo(app);
+            CHECK(app.undo_steps() == steps);
+        }
+        if (way == 4) {
+            press_undo(app);
+        }
+        press_undo(app);
+        CHECK(same_pixels(app.canvas(), before));
+        CHECK(app.undo_steps() == 3);
+    }
+}
+
+static void a_paste_put_down_over_the_edge_is_taken_back() {
+    App app;
+    picture_to_paste_in(app);
+    const Canvas before = app.canvas();
+    app.handle(Event::key_down(Key::V, true));
+    drag(app, 10, 10, 639, 479); // held near its corner, to the canvas's corner
+    click_tool(app, Tool::Pencil);
+    const Canvas pasted = app.canvas();
+    CHECK(pasted.get(639, 479) == before.get(110, 110));
+    CHECK(pasted.get(639, 479) == kBlack);
+    CHECK(app.undo_steps() == 4);
+
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), before));
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), pasted));
+}
+
+static void a_paste_that_changes_nothing_is_not_a_step() {
+    App app;
+    picture_to_paste_in(app);
+    const Canvas before = app.canvas();
+    // A copy of the canvas's top-left corner, put down where it is pasted.
+    click_tool(app, Tool::Select);
+    drag(app, 0, 0, 120, 90);
+    app.handle(Event::key_down(Key::C, true));
+    app.handle(Event::key_down(Key::V, true));
+    CHECK(app.selection().floating());
+    click_tool(app, Tool::Pencil);
+    CHECK(!app.selection().active());
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 1);
+}
+
+static void a_cut_and_its_paste_are_taken_back_in_turn() {
+    App app;
+    stroke_and_line(app);
+    const Canvas before = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 100, 100, 300, 200);
+    app.handle(Event::key_down(Key::X, true));
+    const Canvas wiped = app.canvas();
+    app.handle(Event::key_down(Key::V, true));
+    CHECK(app.undo_steps() == 3);
+    drag(app, 50, 40, 350, 290);
+    click(app, wx(600), wy(50));
+    const Canvas pasted = app.canvas();
+    CHECK(pasted.get(350, 300) == kBlack);
+    CHECK(pasted.get(150, 150) == kWhite);
+    CHECK(app.undo_steps() == 4);
+
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), wiped));
+    press_undo(app);
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 2);
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), wiped));
+    press_redo(app);
+    CHECK(same_pixels(app.canvas(), pasted));
+    CHECK(app.redo_steps() == 0);
+}
+
+static void an_undo_limit_forgets_the_oldest_steps() {
+    // Room for the latest step only.
+    App app(App::kDefaultWindowWidth, App::kDefaultWindowHeight, 1);
+    drag(app, 50, 50, 250, 50);
+    drag(app, 50, 100, 250, 100);
+    drag(app, 50, 150, 250, 150);
+    CHECK(app.undo_steps() == 1);
+    CHECK(count(app.canvas(), kBlack) == 3 * 201);
+
+    // The latest stroke is taken back, and the forgotten ones stay drawn.
+    press_undo(app);
+    CHECK(count(app.canvas(), kBlack) == 2 * 201);
+    CHECK(app.canvas().get(150, 150) == kWhite);
+    CHECK(app.undo_steps() == 0);
+    CHECK(app.redo_steps() == 1);
+    PixelBuffer window;
+    app.paint(window);
+    press_undo(app);
+    CHECK(!app.needs_repaint());
+    CHECK(count(app.canvas(), kBlack) == 2 * 201);
+    press_redo(app);
+    CHECK(count(app.canvas(), kBlack) == 3 * 201);
+    CHECK(app.undo_steps() == 1);
+}
+
+static void ctrl_z_takes_a_floating_move_back_at_the_undo_limit() {
+    App app(App::kDefaultWindowWidth, App::kDefaultWindowHeight, 1);
+    drag(app, 50, 50, 250, 50);
+    const Canvas before = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 100, 30, 200, 120);
+    drag(app, 150, 60, 350, 260);
+    CHECK(app.selection().floating());
+    CHECK(app.undo_steps() == 1);
+
+    // Putting the pixels down makes the move a step, which pushes the stroke
+    // out: there is one step before and after, and the move is the one
+    // taken back.
+    press_undo(app);
+    CHECK(!app.selection().active());
+    CHECK(same_pixels(app.canvas(), before));
+    CHECK(app.undo_steps() == 0);
+    CHECK(app.redo_steps() == 1);
+    press_redo(app);
+    CHECK(app.canvas().get(350, 250) == kBlack);
+    CHECK(app.canvas().get(150, 50) == kWhite);
 }
 
 static void ctrl_y_brings_back_what_ctrl_z_took_back() {
@@ -1476,14 +1821,25 @@ int main() {
     an_undone_move_brings_back_its_hole_in_the_colour_it_had();
     a_selection_put_down_over_the_edge_comes_back_whole();
     drawing_after_a_move_is_undone_before_it();
-    cutting_a_moved_selection_forgets_the_steps();
+    cutting_a_moved_selection_is_one_step();
     deleting_a_moved_selection_is_one_step();
-    pasting_over_a_moved_selection_forgets_the_steps();
-    cutting_forgets_the_steps();
+    pasting_over_a_moved_selection_puts_it_down_as_a_step();
+    ctrl_z_brings_back_what_a_cut_wiped();
+    drawing_after_a_cut_is_undone_before_it();
+    a_cut_that_changes_nothing_is_not_a_step();
+    cutting_a_pasted_block_is_not_a_step();
     ctrl_z_brings_back_what_delete_wiped();
     drawing_after_a_delete_is_undone_before_it();
     a_delete_that_changes_nothing_is_not_a_step();
     deleting_a_pasted_block_is_not_a_step();
-    pasting_forgets_the_steps();
+    a_paste_is_one_step_once_it_is_put_down();
+    ctrl_z_throws_a_floating_pasted_block_away();
+    ctrl_y_does_nothing_while_a_pasted_block_floats();
+    every_way_of_putting_a_pasted_block_down_makes_the_step();
+    a_paste_put_down_over_the_edge_is_taken_back();
+    a_paste_that_changes_nothing_is_not_a_step();
+    a_cut_and_its_paste_are_taken_back_in_turn();
+    an_undo_limit_forgets_the_oldest_steps();
+    ctrl_z_takes_a_floating_move_back_at_the_undo_limit();
     return check_result();
 }

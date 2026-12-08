@@ -149,17 +149,33 @@ void Step::redo(Canvas& canvas) {
 }
 
 void History::add(Entry entry) {
+    entry.bytes = sizeof(Entry) + entry.steps.capacity() * sizeof(Step);
+    for (Step& step : entry.steps) {
+        step.shrink();
+        entry.bytes += step.bytes();
+    }
+    if (entry.deleted) {
+        entry.bytes += static_cast<std::size_t>(entry.deleted->canvas.width()) *
+                       static_cast<std::size_t>(entry.deleted->canvas.height()) * sizeof(Colour);
+    }
+    held_ += entry.bytes;
     steps_.push_back(std::move(entry));
     undone_.clear();
+    // The oldest steps go until the rest fit. The new one always stays.
+    while (held_ > limit_ && steps_.size() > 1) {
+        held_ -= steps_.front().bytes;
+        steps_.pop_front();
+    }
 }
 
-void History::add(int layer, Step step) {
+bool History::add(int layer, Step step) {
     if (step.empty()) {
-        return;
+        return false;
     }
     Entry entry{Entry::Kind::Pixels, layer, {}};
     entry.steps.push_back(std::move(step));
     add(std::move(entry));
+    return true;
 }
 
 void History::resize(Layers& layers, int width, int height, Colour fill) {
@@ -241,6 +257,7 @@ bool History::undo(Layers& layers) {
         layers.swap_with_above(entry.layer);
         break;
     }
+    held_ -= entry.bytes;
     undone_.push_back(std::move(entry));
     steps_.pop_back();
     return true;
@@ -271,6 +288,7 @@ bool History::redo(Layers& layers) {
         layers.swap_with_above(entry.layer);
         break;
     }
+    held_ += entry.bytes;
     steps_.push_back(std::move(entry));
     undone_.pop_back();
     return true;

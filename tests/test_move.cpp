@@ -627,22 +627,52 @@ static void putting_down_where_it_was_lifted_records_nothing() {
     CHECK(same_pixels(canvas, picture));
 }
 
-static void putting_down_a_pasted_block_records_nothing() {
+static void putting_down_a_pasted_block_records_where_it_lands() {
     Canvas canvas(100, 80);
     fill_with_pattern(canvas);
+    const Canvas picture = canvas;
     minipaint::PixelBlock block;
     block.width = 4;
     block.height = 3;
     block.pixels.assign(12, kRed);
+
+    // In the corner, where it is pasted, and hanging over the far corner.
+    for (const bool moved : {false, true}) {
+        SelectTool select;
+        CHECK(select.paste(canvas, block));
+        CHECK(select.floating());
+        CHECK(!select.lifted_off_canvas());
+        CHECK(same_pixels(canvas, picture));
+        if (moved) {
+            select.press(canvas, 1, 1, kBlue);
+            select.drag(canvas, 99, 79);
+            select.release();
+            CHECK(same_pixels(canvas, picture));
+        }
+        Step step;
+        CHECK(select.drop(canvas, &step));
+        CHECK(!select.active());
+        CHECK(!step.empty());
+        CHECK(canvas.get(moved ? 98 : 0, moved ? 78 : 0) == kRed);
+        CHECK(canvas.get(moved ? 99 : 3, moved ? 79 : 2) == kRed);
+        const Canvas landed = canvas;
+
+        for (int round = 0; round < 2; ++round) {
+            step.undo(canvas);
+            CHECK(same_pixels(canvas, picture));
+            step.redo(canvas);
+            CHECK(same_pixels(canvas, landed));
+        }
+        step.undo(canvas);
+    }
+
+    // Put down on pixels that are the same already, it records nothing.
+    fill_box(canvas, 0, 0, 4, 3, kRed);
     SelectTool select;
     CHECK(select.paste(canvas, block));
-    CHECK(select.floating());
-    CHECK(!select.lifted_off_canvas());
     Step step;
     CHECK(select.drop(canvas, &step));
     CHECK(step.empty());
-    CHECK(canvas.get(0, 0) == kRed);
-    CHECK(canvas.get(3, 2) == kRed);
 }
 
 static void dropping_a_box_that_was_not_moved_records_nothing() {
@@ -672,7 +702,7 @@ int main() {
     floating_box_stays_inside_a_window_smaller_than_the_canvas();
     putting_down_records_the_move_as_one_step();
     putting_down_where_it_was_lifted_records_nothing();
-    putting_down_a_pasted_block_records_nothing();
+    putting_down_a_pasted_block_records_where_it_lands();
     dropping_a_box_that_was_not_moved_records_nothing();
     return check_result();
 }

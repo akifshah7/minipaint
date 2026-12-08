@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <vector>
 
@@ -55,6 +56,20 @@ public:
     // How many colours the step holds, which is what it takes in memory:
     // four bytes each.
     std::size_t colours_held() const { return other_.size() + cropped_.size(); }
+
+    // The memory the step has taken for its runs and colours, in bytes, the
+    // room they have set aside to grow into included.
+    std::size_t bytes() const {
+        return runs_.capacity() * sizeof(Run) + (other_.capacity() + cropped_.capacity()) * sizeof(Colour);
+    }
+
+    // Gives back the room set aside to grow into, for a step that is
+    // finished. History does this to every step it keeps.
+    void shrink() {
+        runs_.shrink_to_fit();
+        other_.shrink_to_fit();
+        cropped_.shrink_to_fit();
+    }
 
     // Puts every changed pixel back as it was, or gives the canvas back its
     // old size with the cropped pixels in place. The canvas must be as the
@@ -120,12 +135,25 @@ private:
 // A step that names a layer does so by its place among the layers at the
 // time. Steps are undone and redone in order, so by the time a step's turn
 // comes, the layers are again the ones it was made with.
+//
+// The steps are kept for as long as they fit in a limit on their memory.
+// When a new step takes them over it, the oldest are forgotten, as many as
+// it takes: they can no longer be undone, and what they did stays. The new
+// step is never forgotten, however large it is.
 class History {
 public:
+    // The limit unless another is given: as much as one layer of the largest
+    // canvas takes.
+    static constexpr std::size_t kDefaultLimit = std::size_t{256} * 1024 * 1024;
+
+    // `limit` is the most memory, in bytes, that the steps may take together.
+    explicit History(std::size_t limit = kDefaultLimit) : limit_(limit) {}
+
     // Adds a step that changed pixels of one layer as the latest one, and
     // forgets the undone steps: they can no longer be redone. A step that
     // changed nothing is not kept, and leaves the undone steps as they are.
-    void add(int layer, Step step);
+    // Returns true when the step was kept.
+    bool add(int layer, Step step);
 
     // Changes the size of every layer, as Step::resize does for one, and
     // adds that as the latest step. New area gets `fill` on the bottom layer
@@ -169,11 +197,19 @@ public:
     void clear() {
         steps_.clear();
         undone_.clear();
+        held_ = 0;
     }
 
     // How many steps can be undone, and how many redone.
     std::size_t size() const { return steps_.size(); }
     std::size_t undone() const { return undone_.size(); }
+
+    // The memory, in bytes, that the steps that can be undone take: what
+    // each holds, a deleted layer's pixels included, and the step itself.
+    // This is what the limit is held against. An undone step takes no more
+    // than it did before it was undone, so undoing and redoing never take
+    // the steps over the limit.
+    std::size_t bytes() const { return held_; }
 
 private:
     struct Entry {
@@ -190,12 +226,18 @@ private:
         // and the layer that became the active one in its place.
         std::optional<Layer> deleted = std::nullopt;
         int active_after = 0;
+        // What the step takes while it can be undone, worked out when it is
+        // added.
+        std::size_t bytes = 0;
     };
 
     void add(Entry entry);
 
+    std::size_t limit_;
+    // The bytes of the steps in steps_, added up.
+    std::size_t held_ = 0;
     // Oldest first.
-    std::vector<Entry> steps_;
+    std::deque<Entry> steps_;
     // The one undone first comes first, so the last is the next to redo.
     std::vector<Entry> undone_;
 };

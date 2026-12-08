@@ -579,6 +579,8 @@ static void ctrl_x_copies_the_box_and_then_deletes_it() {
     fill_box(wiped, 80, 80, 140, 90, kBlue);
     CHECK(same_pixels(app.canvas(), wiped));
     CHECK(same_pixels(app.canvas(), two_steps.canvas()));
+    CHECK(app.undo_steps() == two_steps.undo_steps());
+    CHECK(app.redo_steps() == 0);
     PixelBuffer two_steps_buffer;
     app.paint(buffer);
     two_steps.paint(two_steps_buffer);

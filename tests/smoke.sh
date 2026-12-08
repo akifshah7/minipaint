@@ -18,6 +18,9 @@
 #               while they still float and after they are put down; Ctrl+Y moves them again
 #   undo_delete Ctrl+Z brings back what the Delete key wiped from a selected box, and the moved
 #               pixels it threw away, and then goes on to what was drawn before; Ctrl+Y deletes again
+#   undo_paste  Ctrl+Z throws a pasted box away while it floats, and takes it off the picture
+#               once it has been put down; Ctrl+Y puts it back, and Ctrl+Z goes on to what was
+#               drawn before the paste
 #   palette     after a click on the red swatch, the same drag leaves a red diagonal
 #   secondary   after a right click on the blue swatch, a right-button drag leaves a blue
 #               diagonal across a black left-button one
@@ -63,7 +66,8 @@
 #               selection in the canvas's top-left corner, which can be moved without leaving
 #               a hole; pasting with another tool chooses the select tool
 #   cut         Ctrl+X fills the selected box with the secondary colour and drops the
-#               selection, and Ctrl+V then pastes what was in the box
+#               selection; Ctrl+Z brings back what it wiped and Ctrl+Y cuts again; and
+#               Ctrl+V then pastes what was in the box
 #   edge        a drag from the middle of the canvas into the grey beside it is cut off at the canvas edge
 #   resize      dragging the corner handle makes the canvas 700x520, and the new area can be drawn on
 #   open        started with the name of a PNG file, the window shows that picture on a canvas of
@@ -72,6 +76,13 @@
 #               white canvas, and the file is not made
 #   open_refused  started with a file that cannot be read as a picture, the program prints why
 #               and quits without opening a window
+#   save        started with the name of a file that does not exist, Ctrl+S makes the file, holding
+#               what was drawn; with a second layer, the file holds both as one picture, and
+#               without the layer while it is hidden
+#   save_opened started with the name of a PNG file, Ctrl+S writes the picture back to that file
+#               with what was drawn on it, see-through and half see-through parts as they were
+#   save_refused  started with no file, Ctrl+S saves nothing, the program prints why and
+#               carries on
 set -eu
 
 if [ "${1:-}" != "--on-screen" ]; then
@@ -141,7 +152,7 @@ second_mark_gap="6 444"
 
 # What minipaint is started with: nothing, or the name of a picture.
 case "$check" in
-open)
+open | save_opened)
     # 300x200: the left half red with a blue block in it, the right half see-through
     # with a block of half see-through green in it.
     convert -size 300x200 xc:none +antialias -fill '#FF0000' -draw 'rectangle 0,0 149,199' \
@@ -149,7 +160,7 @@ open)
         -depth 8 "PNG32:$work/picture.png"
     set -- "$work/picture.png"
     ;;
-open_new)
+open_new | save)
     set -- "$work/new.png"
     ;;
 open_refused)
@@ -194,7 +205,12 @@ open_refused)
     ;;
 esac
 
-"$bin" "$@" &
+if [ "$check" = save_refused ]; then
+    # What it prints is part of the check.
+    "$bin" "$@" 2> "$work/said.txt" &
+else
+    "$bin" "$@" &
+fi
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 
@@ -223,6 +239,18 @@ region_pixels() {
 # canvas_pixels <#RRGGBB>: the same for the whole canvas.
 canvas_pixels() {
     region_pixels "640x480+$canvas_left+$canvas_top" "$1"
+}
+
+# file_pixels <file> <#RRGGBBAA>: prints how many pixels of a PNG file have that colour and
+# alpha, as ImageMagick reads the file. A file that is not there or not whole gives 0.
+file_pixels() {
+    convert "$1" -depth 8 -alpha on -format '%c' histogram:info:- 2> /dev/null |
+        awk -v colour="$2 " 'index($0, colour) { n = $1 + 0 } END { print n + 0 }'
+}
+
+# file_is <file> <width> <height>: the file is a picture of that size.
+file_is() {
+    [ "$(identify -format '%wx%h' "$1" 2> /dev/null)" = "$2x$3" ] || return 1
 }
 
 # click <button> <x> <y>: one click at a window position.
@@ -595,6 +623,38 @@ opened_and_drawn_looks_right() {
     [ "$(canvas_pixel 19 180)" = "#FF0000" ] || return 1
     [ "$(canvas_pixel 152 179)" = "#C0C0C0" ] || return 1
     [ "$(canvas_pixel 40 40)" = "#0000FF" ] || return 1
+}
+
+# For the save check: the file holds the 640x480 canvas with the black diagonal and nothing else.
+saved_diagonal_is_in_the_file() {
+    file_is "$work/new.png" 640 480 || return 1
+    [ "$(file_pixels "$work/new.png" '#000000FF')" = "301" ] || return 1
+    [ "$(file_pixels "$work/new.png" '#FFFFFFFF')" = "306899" ] || return 1
+}
+
+# Then with a red block from 100,100 to 199,199 on a second layer, over part of the diagonal:
+# the file holds the two layers as one picture.
+saved_layers_are_in_the_file() {
+    file_is "$work/new.png" 640 480 || return 1
+    [ "$(file_pixels "$work/new.png" '#FF0000FF')" = "10000" ] || return 1
+    [ "$(file_pixels "$work/new.png" '#000000FF')" = "201" ] || return 1
+    [ "$(file_pixels "$work/new.png" '#FFFFFFFF')" = "296999" ] || return 1
+}
+
+# For the save_opened check: the file holds the picture it was started with and the black line
+# drawn from 20,180 to 280,180, across the red half and the see-through half.
+saved_opened_is_in_the_file() {
+    file_is "$work/picture.png" 300 200 || return 1
+    [ "$(file_pixels "$work/picture.png" '#000000FF')" = "261" ] || return 1
+    [ "$(file_pixels "$work/picture.png" '#FF0000FF')" = "26270" ] || return 1
+    [ "$(file_pixels "$work/picture.png" '#0000FFFF')" = "3600" ] || return 1
+    [ "$(file_pixels "$work/picture.png" '#00800080')" = "2500" ] || return 1
+    [ "$(file_pixels "$work/picture.png" '#00000000')" = "27369" ] || return 1
+}
+
+# For the save_refused check: what the program has printed is why it could not save.
+save_refused_is_said() {
+    [ "$(cat "$work/said.txt")" = "minipaint: cannot save: minipaint was started without the name of a file" ] || return 1
 }
 
 # A drag from canvas 50,50 to 350,350 left an unbroken diagonal in the given colour and nothing else.
@@ -1080,8 +1140,8 @@ move_kept_looks_right() {
     pencil_is_selected || return 1
 }
 
-# For the undo_move and undo_delete checks, which start as the move check does. The move or
-# the delete is taken back: the block is where it was drawn, there is no hole and no outline.
+# For the undo_move, undo_delete, undo_paste and cut checks, which start as the move check
+# does. The move, the delete, the paste or the cut is taken back: the block is where it was drawn, there is no hole and no outline.
 undo_move_back_looks_right() {
     window_looks_right || return 1
     [ "$(canvas_pixel 100 100)" = "#000000" ] || return 1
@@ -1289,7 +1349,7 @@ wait_until() {
     done
 }
 
-if [ "$check" = open ]; then
+if [ "$check" = open ] || [ "$check" = save_opened ]; then
     wait_until opened_looks_right "the window does not show the picture it was started with on a 300x200 canvas"
 else
     wait_until startup_looks_right "the window does not show a blank 640x480 white canvas with toolbox and palette"
@@ -1306,6 +1366,45 @@ open_new)
         echo "smoke: starting with the name of a file that does not exist made the file" >&2
         exit 1
     fi
+    ;;
+save)
+    drag 1 50 50 350 350
+    wait_until pencil_looks_right "a fast left-button drag did not leave an unbroken black diagonal"
+    if [ -e "$work/new.png" ]; then
+        echo "smoke: the file was made before Ctrl+S was pressed" >&2
+        exit 1
+    fi
+    xdotool key ctrl+s
+    wait_until saved_diagonal_is_in_the_file "Ctrl+S did not make the file with the picture as it was drawn"
+    click 1 $layer_button
+    click 1 $red_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 199
+    xdotool key ctrl+s
+    wait_until saved_layers_are_in_the_file "Ctrl+S did not write the two layers to the file as one picture"
+    click 3 $top_mark_face
+    xdotool key ctrl+s
+    wait_until saved_diagonal_is_in_the_file "Ctrl+S did not leave a hidden layer out of the file"
+    move_to 400 300 # away from the mark: a move to where the mouse is already is waited for in vain
+    click 3 $top_mark_face
+    xdotool key ctrl+s
+    wait_until saved_layers_are_in_the_file "Ctrl+S did not write a layer that was shown again"
+    ;;
+save_opened)
+    drag 1 20 180 280 180
+    wait_until opened_and_drawn_looks_right "the opened picture could not be drawn on"
+    xdotool key ctrl+s
+    wait_until saved_opened_is_in_the_file "Ctrl+S did not write the picture back to the file it was opened from"
+    ;;
+save_refused)
+    drag 1 50 50 350 350
+    wait_until pencil_looks_right "a fast left-button drag did not leave an unbroken black diagonal"
+    xdotool key ctrl+s
+    wait_until save_refused_is_said "Ctrl+S with no file to save to did not print why nothing was saved"
+    xdotool key ctrl+z
+    wait_until startup_looks_right "the program did not carry on after a save that could not be made"
     ;;
 pencil)
     drag 1 50 50 350 350
@@ -1413,6 +1512,36 @@ undo_delete)
     wait_until undo_move_back_looks_right "Ctrl+Z did not put the moved pixels that the Delete key threw away back where they were"
     xdotool key ctrl+z
     wait_until undo_all_taken_back_looks_right "a second Ctrl+Z did not take back the rectangle drawn before the delete"
+    ;;
+undo_paste)
+    click 3 $blue_swatch
+    click 1 $rectangle_button
+    click 1 $filled_style_button
+    wait_until rectangle_filled_is_selected "the filled style of the rectangle tool could not be chosen"
+    drag 1 100 100 199 149
+    click 1 $select_button
+    wait_until select_is_selected "a click on the select button did not select it"
+    drag 1 80 80 219 169
+    wait_until move_marked_looks_right "a box could not be marked around a drawn block"
+    xdotool key ctrl+c
+    xdotool key ctrl+v
+    wait_until paste_floating_looks_right "Ctrl+C and Ctrl+V did not paste a copy of the box in the top-left corner"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not throw the pasted box away while it floated"
+    xdotool key ctrl+v
+    wait_until paste_floating_looks_right "Ctrl+V did not paste the copy again after Ctrl+Z threw it away"
+    drag 1 50 40 350 290
+    wait_until paste_moved_looks_right "the pasted box could not be moved, or left a hole"
+    click 1 $((600 + canvas_left)) $((50 + canvas_top))
+    wait_until paste_put_down_looks_right "a click outside the pasted box did not put it down"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not take a pasted box that had been put down off the picture"
+    xdotool key ctrl+y
+    wait_until paste_put_down_looks_right "Ctrl+Y did not put the pasted box back"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not take back the paste that Ctrl+Y brought back"
+    xdotool key ctrl+z
+    wait_until undo_all_taken_back_looks_right "a second Ctrl+Z did not take back the rectangle drawn before the paste"
     ;;
 undo_shape)
     drag 1 50 50 350 350
@@ -1771,6 +1900,10 @@ cut)
     wait_until move_marked_looks_right "a box could not be marked around a drawn block"
     xdotool key ctrl+x
     wait_until delete_wiped_looks_right "Ctrl+X did not fill the selected box with blue and drop the selection"
+    xdotool key ctrl+z
+    wait_until undo_move_back_looks_right "Ctrl+Z did not bring back what Ctrl+X wiped"
+    xdotool key ctrl+y
+    wait_until delete_wiped_looks_right "Ctrl+Y did not cut the box again"
     xdotool key ctrl+v
     wait_until cut_pasted_looks_right "Ctrl+V did not paste what Ctrl+X had cut"
     click 1 $pencil_button

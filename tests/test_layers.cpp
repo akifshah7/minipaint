@@ -1840,6 +1840,149 @@ static void deleting_a_layer_puts_the_selection_down_first() {
     CHECK(same_pixels(app.layers().layer(1), drawn));
 }
 
+static void a_cut_on_a_layer_is_one_undo_step() {
+    App app;
+    draw_red_block(app); // on the bottom layer: 100,100 to 199,179
+    const Canvas bottom = app.canvas();
+    click_add_layer(app);
+    click_swatch(app, kBlueSwatch);
+    drag(app, 120, 120, 179, 159); // on the top layer
+    const Canvas top = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 150, 100, 220, 200); // the right half of the blue block
+    CHECK(app.undo_steps() == 3);
+
+    // The box is see-through again, and the layer under it is not touched.
+    ctrl(app, Key::X);
+    CHECK(count_colour(app.canvas(), kBlue) == 30 * 40);
+    CHECK(count_colour(app.canvas(), kTransparent) == 640 * 480 - 30 * 40);
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+    CHECK(shown(app, 160, 140) == kRedPixel);
+    CHECK(app.undo_steps() == 4);
+
+    // Ctrl+Z brings back what was cut, on its own layer, and keeps the copy.
+    ctrl(app, Key::Z);
+    CHECK(same_pixels(app.layers().layer(1), top));
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+    CHECK(shown(app, 160, 140) == kBluePixel);
+    CHECK(app.clipboard().width == 71);
+    CHECK(app.undo_steps() == 3);
+    CHECK(app.redo_steps() == 1);
+    ctrl(app, Key::Y);
+    CHECK(count_colour(app.canvas(), kBlue) == 30 * 40);
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+
+    // And the steps before the cut are still there: the block, then the layer.
+    ctrl(app, Key::Z);
+    ctrl(app, Key::Z);
+    CHECK(count_colour(app.canvas(), kTransparent) == 640 * 480);
+    ctrl(app, Key::Z);
+    CHECK(app.layers().count() == 1);
+    CHECK(same_pixels(app.canvas(), bottom));
+}
+
+static void a_layer_deleted_before_a_cut_can_still_be_brought_back() {
+    App app;
+    draw_red_block(app); // on the bottom layer: 100,100 to 199,179
+    const Canvas bottom = app.canvas();
+    click_add_layer(app);
+    click_swatch(app, kBlueSwatch);
+    drag(app, 120, 120, 179, 159); // on the top layer
+    const Canvas top = app.canvas();
+    click_delete_layer(app);
+    CHECK(app.layers().count() == 1);
+    CHECK(app.undo_steps() == 4);
+
+    // A cut on the layer that is left, which takes the secondary colour.
+    click_tool(app, Tool::Select);
+    drag(app, 90, 90, 149, 139);
+    ctrl(app, Key::X);
+    CHECK(app.canvas().get(120, 120) == kWhite);
+    CHECK(count_colour(app.canvas(), kRed) == 100 * 80 - 50 * 40);
+    CHECK(app.undo_steps() == 5);
+
+    // The cut is taken back first, and then the delete of the layer.
+    ctrl(app, Key::Z);
+    CHECK(same_pixels(app.canvas(), bottom));
+    ctrl(app, Key::Z);
+    CHECK(app.layers().count() == 2);
+    CHECK(app.layers().active_index() == 1);
+    CHECK(same_pixels(app.layers().layer(1), top));
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+}
+
+static void a_paste_on_a_layer_is_one_undo_step() {
+    App app;
+    draw_red_block(app); // on the bottom layer: 100,100 to 199,179
+    const Canvas bottom = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 100, 100, 139, 129);
+    ctrl(app, Key::C);
+    click_add_layer(app);
+    const Canvas top = app.canvas();
+    CHECK(app.undo_steps() == 2);
+
+    // Pasted on the top layer and moved: nothing is changed yet.
+    ctrl(app, Key::V);
+    drag(app, 10, 10, 310, 210);
+    CHECK(app.selection().floating());
+    CHECK(same_pixels(app.layers().layer(1), top));
+    CHECK(app.undo_steps() == 2);
+
+    // A new layer puts it down first, on the layer it was pasted on: the
+    // paste and the layer are two steps.
+    click_add_layer(app);
+    CHECK(!app.selection().active());
+    CHECK(app.layers().count() == 3);
+    CHECK(count_colour(app.layers().layer(1), kRed) == 40 * 30);
+    CHECK(app.layers().layer(1).get(300, 200) == kRed);
+    CHECK(count_colour(app.layers().layer(2), kTransparent) == 640 * 480);
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+    CHECK(app.undo_steps() == 4);
+
+    // Ctrl+Z takes back the layer, and then the paste, on its own layer.
+    ctrl(app, Key::Z);
+    CHECK(app.layers().count() == 2);
+    CHECK(count_colour(app.layers().layer(1), kRed) == 40 * 30);
+    ctrl(app, Key::Z);
+    CHECK(same_pixels(app.layers().layer(1), top));
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+    CHECK(app.undo_steps() == 2);
+    ctrl(app, Key::Y);
+    CHECK(app.layers().layer(1).get(300, 200) == kRed);
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+}
+
+static void a_layer_deleted_before_a_paste_can_still_be_brought_back() {
+    App app;
+    draw_red_block(app); // on the bottom layer: 100,100 to 199,179
+    const Canvas bottom = app.canvas();
+    click_add_layer(app);
+    click_swatch(app, kBlueSwatch);
+    drag(app, 120, 120, 179, 159); // on the top layer
+    const Canvas top = app.canvas();
+    click_tool(app, Tool::Select);
+    drag(app, 120, 120, 149, 139);
+    ctrl(app, Key::C);
+    click_delete_layer(app);
+    CHECK(app.layers().count() == 1);
+    CHECK(app.undo_steps() == 4);
+
+    // What was copied from the deleted layer, pasted on the one that is left.
+    ctrl(app, Key::V);
+    click_tool(app, Tool::Pencil);
+    CHECK(count_colour(app.canvas(), kBlue) == 30 * 20);
+    CHECK(app.undo_steps() == 5);
+
+    // The paste is taken back first, and then the delete of the layer.
+    ctrl(app, Key::Z);
+    CHECK(same_pixels(app.canvas(), bottom));
+    ctrl(app, Key::Z);
+    CHECK(app.layers().count() == 2);
+    CHECK(same_pixels(app.layers().layer(1), top));
+    CHECK(same_pixels(app.layers().layer(0), bottom));
+}
+
 static void a_press_in_progress_keeps_the_delete_button_waiting() {
     App app;
     click_add_layer(app);
@@ -2458,6 +2601,10 @@ int main() {
     deleting_a_layer_between_two_others();
     deleting_the_bottom_layer();
     deleting_a_layer_puts_the_selection_down_first();
+    a_cut_on_a_layer_is_one_undo_step();
+    a_layer_deleted_before_a_cut_can_still_be_brought_back();
+    a_paste_on_a_layer_is_one_undo_step();
+    a_layer_deleted_before_a_paste_can_still_be_brought_back();
     a_press_in_progress_keeps_the_delete_button_waiting();
     a_hidden_mark_has_a_dashed_frame();
     a_right_click_on_a_mark_hides_its_layer_and_shows_it_again();

@@ -89,6 +89,10 @@ add_executable(test_undo tests/test_undo.cpp)
 target_link_libraries(test_undo PRIVATE minipaint_ui)
 add_test(NAME undo COMMAND test_undo)
 
+add_executable(test_save tests/test_save.cpp)
+target_link_libraries(test_save PRIVATE minipaint_ui)
+add_test(NAME save COMMAND test_save ${CMAKE_CURRENT_BINARY_DIR}/save_files)
+
 add_executable(test_resize tests/test_resize.cpp)
 target_link_libraries(test_resize PRIVATE minipaint_ui)
 add_test(NAME resize COMMAND test_resize)
@@ -132,8 +136,8 @@ else()
 endif()
 
 if(XVFB_RUN AND XDOTOOL AND XWD AND IM_CONVERT)
-    foreach(check startup pencil undo redo undo_shape undo_resize undo_move undo_delete palette secondary eyedropper line rectangle filled ellipse filled_ellipse fill layer layer_pick layer_delete layer_hide layer_move select move
-            delete paste cut edge resize open open_new open_refused)
+    foreach(check startup pencil undo redo undo_shape undo_resize undo_move undo_delete undo_paste palette secondary eyedropper line rectangle filled ellipse filled_ellipse fill layer layer_pick layer_delete layer_hide layer_move select move
+            delete paste cut edge resize open open_new open_refused save save_opened save_refused)
         add_test(NAME smoke_${check}
                  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.sh ${check}
                          $<TARGET_FILE:minipaint> ${CMAKE_CURRENT_BINARY_DIR}/smoke_${check})

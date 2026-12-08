@@ -5,14 +5,16 @@
 #include <utility>
 
 #include "core/draw.h"
+#include "core/png.h"
 
 namespace minipaint {
 
-App::App(int window_width, int window_height)
-    : window_width_(std::max(window_width, 1)), window_height_(std::max(window_height, 1)) {}
+App::App(int window_width, int window_height, std::size_t undo_limit)
+    : history_(undo_limit), window_width_(std::max(window_width, 1)), window_height_(std::max(window_height, 1)) {}
 
 // Drops the selection. Putting down pixels that were lifted off the canvas
-// ends a move, which is one undo step however often they were dragged.
+// ends a move, which is one undo step however often they were dragged, and
+// putting down a pasted block is the undo step of its paste.
 // Returns true when there was a selection to drop.
 bool App::drop_selection() {
     Step moved;
@@ -21,9 +23,53 @@ bool App::drop_selection() {
     return dropped;
 }
 
-// Keeps a step that changed pixels of the layer the tools draw on.
-void App::record(Step step) {
-    history_.add(layers_.active_index(), std::move(step));
+// Keeps a step that changed pixels of the layer the tools draw on. Returns
+// false for a step that changed nothing, which is not kept.
+bool App::record(Step step) {
+    return history_.add(layers_.active_index(), std::move(step));
+}
+
+// Deletes what is selected and drops the selection, as one undo step: the
+// fill of the box, or, when moved pixels are thrown away, the hole they
+// left. Returns true when there was a selection.
+bool App::delete_selection() {
+    Step wiped;
+    if (!select_.wipe(canvas(), emptied(), &wiped)) {
+        return false;
+    }
+    record(std::move(wiped));
+    needs_repaint_ = true;
+    return true;
+}
+
+Canvas App::picture() const {
+    Canvas seen = layers_.flattened();
+    if (select_.floating()) {
+        // The part of the floating box that is on the canvas, as the window
+        // shows it: under and over the other layers as its own layer is.
+        const int x_end = std::min(select_.left() + select_.width(), seen.width());
+        const int y_end = std::min(select_.top() + select_.height(), seen.height());
+        for (int y = std::max(select_.top(), 0); y < y_end; ++y) {
+            for (int x = std::max(select_.left(), 0); x < x_end; ++x) {
+                seen.set(x, y, layers_.shown_with(x, y, select_.lifted(x, y)));
+            }
+        }
+    }
+    return seen;
+}
+
+// Writes the picture as it is seen to its file. Nothing in the app changes:
+// not the layers, not the selection and not the undo steps.
+void App::save() {
+    save_error_.clear();
+    if (file_.empty()) {
+        save_error_ = "cannot save: minipaint was started without the name of a file";
+        return;
+    }
+    std::string error;
+    if (!save_png(picture(), file_, error)) {
+        save_error_ = error;
+    }
 }
 
 // Puts a new, see-through layer on top of the picture, as one undo step. The
@@ -336,36 +382,36 @@ void App::handle(const Event& event) {
             break;
         }
         switch (event.key) {
-        case Key::Delete: {
-            // One undo step: the fill of the box, or, when moved pixels are
-            // thrown away, the hole they left.
-            Step wiped;
-            if (select_.wipe(canvas(), emptied(), &wiped)) {
-                record(std::move(wiped));
-                needs_repaint_ = true;
-            }
+        case Key::Delete:
+            delete_selection();
             break;
-        }
         case Key::C:
             if (event.ctrl) {
                 select_.copy(canvas(), clipboard_);
             }
             break;
         case Key::X:
-            // Cut is a copy and then a delete.
+            // Cut is a copy and then a delete, and the delete is its undo
+            // step. Taking it back leaves the copy as it is.
             if (event.ctrl && select_.copy(canvas(), clipboard_)) {
-                select_.wipe(canvas(), emptied());
-                history_.clear();
-                needs_repaint_ = true;
+                delete_selection();
+            }
+            break;
+        case Key::S:
+            if (event.ctrl) {
+                save();
             }
             break;
         case Key::V:
-            // The pasted block is a selection, so the select tool takes over.
+            // The pasted block is a selection, so the select tool takes over,
+            // and the selection there was is put down first. The block
+            // changes nothing until it is put down in turn, and that is the
+            // paste's undo step.
             // Nothing is pasted on a hidden layer, as nothing is drawn on it.
             if (event.ctrl && !clipboard_.empty() && !drawing_is_off()) {
                 select_tool(Tool::Select);
+                drop_selection();
                 select_.paste(canvas(), clipboard_);
-                history_.clear();
                 needs_repaint_ = true;
             }
             break;
@@ -375,18 +421,27 @@ void App::handle(const Event& event) {
                 break;
             }
             if (select_.floating()) {
-                // The move in progress is the latest change, so nothing can be
-                // redone, and undo takes the whole move back: the pixels are
-                // put down, which makes the move a step, and that step is
-                // undone. A pasted block is not a step: it stays.
-                if (event.key == Key::Z && select_.lifted_off_canvas()) {
-                    const std::size_t steps = history_.size();
-                    drop_selection();
-                    if (history_.size() > steps) {
+                // The move or the paste in progress is the latest change, so
+                // nothing can be redone, and undo takes the whole of it back.
+                if (event.key != Key::Z) {
+                    break;
+                }
+                if (select_.lifted_off_canvas()) {
+                    // The pixels are put down, which makes the move a step
+                    // unless they are back where they were lifted from, and
+                    // that step is undone.
+                    Step moved;
+                    select_.drop(canvas(), &moved);
+                    if (record(std::move(moved))) {
                         history_.undo(layers_);
                     }
-                    needs_repaint_ = true;
+                } else {
+                    // A pasted block has changed nothing yet, so it is thrown
+                    // away, and there is no step to bring it back with: the
+                    // copy is still there to paste again.
+                    select_.wipe(canvas(), emptied());
                 }
+                needs_repaint_ = true;
                 break;
             }
             const int width = layers_.width();

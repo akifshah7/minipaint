@@ -50,6 +50,9 @@ bool our_key(SDL_Keycode sdl_key, minipaint::Key& key) {
     case SDLK_c:
         key = minipaint::Key::C;
         return true;
+    case SDLK_s:
+        key = minipaint::Key::S;
+        return true;
     case SDLK_v:
         key = minipaint::Key::V;
         return true;
@@ -81,10 +84,11 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    // The picture comes from the file named on the command line. A file that
-    // does not exist yet is a new picture. One that is there and cannot be
-    // read stops the program before any window opens: a blank canvas in its
-    // place could be saved over the file that could not be read.
+    // The picture comes from the file named on the command line, and Ctrl+S
+    // writes it back there. A file that does not exist yet is a new picture.
+    // One that is there and cannot be read stops the program before any
+    // window opens: a blank canvas in its place could be saved over the file
+    // that could not be read.
     minipaint::App app;
     if (argc == 2) {
         const std::string path = argv[1];
@@ -96,6 +100,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
+        app.set_file(path);
     }
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
@@ -146,6 +151,11 @@ int main(int argc, char** argv) {
                 app.handle(minipaint::Event::mouse_up(event.button.x, event.button.y, button));
             } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0 && our_key(event.key.keysym.sym, key)) {
                 app.handle(minipaint::Event::key_down(key, (event.key.keysym.mod & KMOD_CTRL) != 0));
+                // There is nowhere in the window to say that a save failed.
+                const std::string complaint = app.take_save_error();
+                if (!complaint.empty()) {
+                    std::fprintf(stderr, "minipaint: %s\n", complaint.c_str());
+                }
             } else if (event.type == SDL_WINDOWEVENT) {
                 if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                     app.handle(minipaint::Event::window_resized(event.window.data1, event.window.data2));
